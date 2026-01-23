@@ -1,0 +1,131 @@
+version: '3.8'
+
+services:
+  # Web Application
+  web:
+    build: .
+    container_name: attendance_web
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./database:/app/database
+      - ./attendance_data:/app/attendance_data
+      - ./temp:/app/temp
+      - ./static/student_images:/app/static/student_images
+      - ./logs:/app/logs
+      - ./backups:/app/backups
+    environment:
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-root}@db:5432/${POSTGRES_DB:-attendance_db}
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - ENVIRONMENT=production
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - attendance_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Celery Worker for Background Tasks
+  worker:
+    build: .
+    container_name: attendance_worker
+    command: celery -A app.celery_worker.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    volumes:
+      - ./database:/app/database
+      - ./attendance_data:/app/attendance_data
+      - ./temp:/app/temp
+      - ./static/student_images:/app/static/student_images
+      - ./logs:/app/logs
+    environment:
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-root}@db:5432/${POSTGRES_DB:-attendance_db}
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    restart: unless-stopped
+    networks:
+      - attendance_network
+
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: attendance_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./setup_postgres.sql:/docker-entrypoint-initdb.d/init.sql
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-root}
+      - POSTGRES_DB=${POSTGRES_DB:-attendance_db}
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    restart: unless-stopped
+    networks:
+      - attendance_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for Caching and Task Queue
+  redis:
+    image: redis:7-alpine
+    container_name: attendance_redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    networks:
+      - attendance_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Nginx Reverse Proxy (Optional - for production)
+  nginx:
+    image: nginx:alpine
+    container_name: attendance_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - web
+    restart: unless-stopped
+    networks:
+      - attendance_network
+    profiles:
+      - production
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  attendance_network:
+    driver: bridge

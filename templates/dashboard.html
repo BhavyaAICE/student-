@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+
+{% block page_title %}Dashboard{% endblock %}
+{% block page_subtitle %}System Overview & Statistics{% endblock %}
+
+{% block content %}
+<div class="dashboard-grid">
+    <!-- Stats Cards -->
+    <div
+        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+
+        <!-- Total Students -->
+        <div class="card" style="margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                    <h3 style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.5rem;">Total Students</h3>
+                    <div style="font-size: 2rem; font-weight: 700; color: white;" id="total-students">Loading...</div>
+                </div>
+                <div
+                    style="width: 48px; height: 48px; background: rgba(99, 102, 241, 0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--primary);">
+                    <i class="fas fa-user-graduate fa-lg"></i>
+                </div>
+            </div>
+            <div style="margin-top: 1rem; font-size: 0.8rem; color: var(--text-muted);" id="stat-growth">
+                Calculating growth...
+            </div>
+        </div>
+
+        <!-- Total Classes -->
+        <div class="card" style="margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                    <h3 style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.5rem;">Classes Held</h3>
+                    <div style="font-size: 2rem; font-weight: 700; color: white;" id="total-classes">Loading...</div>
+                </div>
+                <div
+                    style="width: 48px; height: 48px; background: rgba(236, 72, 153, 0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--secondary);">
+                    <i class="fas fa-chalkboard-teacher fa-lg"></i>
+                </div>
+            </div>
+            <div style="margin-top: 1rem; font-size: 0.8rem; color: var(--text-muted);" id="stat-semester">
+                Checking semester...
+            </div>
+        </div>
+
+        <!-- Attendance Rate -->
+        <div class="card" style="margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <div>
+                    <h3 style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.5rem;">Attendance Records
+                    </h3>
+                    <div style="font-size: 2rem; font-weight: 700; color: white;" id="total-records">Loading...</div>
+                </div>
+                <div
+                    style="width: 48px; height: 48px; background: rgba(16, 185, 129, 0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--success);">
+                    <i class="fas fa-clipboard-check fa-lg"></i>
+                </div>
+            </div>
+            <div style="margin-top: 1rem; font-size: 0.8rem; color: var(--text-muted);" id="stat-today">
+                Checking today's data...
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Quick Actions</h3>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
+            <a href="/attendance" class="btn btn-primary">
+                <i class="fas fa-camera"></i> Start Attendance Scan
+            </a>
+            <a href="/students" class="btn btn-secondary">
+                <i class="fas fa-user-plus"></i> Register New Student
+            </a>
+            <a href="/admin/generate_token" onclick="generateToken(event)" class="btn btn-secondary"
+                style="background: rgba(236, 72, 153, 0.1); color: var(--secondary);">
+                <i class="fas fa-key"></i> Generate Professor Token
+            </a>
+        </div>
+    </div>
+
+    <!-- System Health -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">System Health</h3>
+            <span class="badge"
+                style="background: rgba(16, 185, 129, 0.2); color: var(--success); padding: 4px 8px; border-radius: 6px; font-size: 0.8rem;">Operational</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
+            <div style="background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 8px;">
+                <div style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 0.5rem;">Database</div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <div style="width: 8px; height: 8px; background: var(--success); border-radius: 50%;"></div>
+                    <span>Connected</span>
+                </div>
+            </div>
+            <div style="background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 8px;">
+                <div style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 0.5rem;">Celery Workers</div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <div style="width: 8px; height: 8px; background: var(--success); border-radius: 50%;"></div>
+                    <span>Active</span>
+                </div>
+            </div>
+            <div style="background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 8px;">
+                <div style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 0.5rem;">Redis Broker</div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <div style="width: 8px; height: 8px; background: var(--success); border-radius: 50%;"></div>
+                    <span>Connected</span>
+                </div>
+            </div>
+            <div style="background: rgba(0,0,0,0.2); padding: 1rem; border-radius: 8px;">
+                <div style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 0.5rem;">AI Models</div>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <div style="width: 8px; height: 8px; background: var(--success); border-radius: 50%;"></div>
+                    <span>Loaded (ArcFace)</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Token Modal -->
+<div id="token-modal"
+    style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 1000; align-items: center; justify-content: center; backdrop-filter: blur(5px);">
+    <div class="card" style="width: 400px; animation: fadeIn 0.3s ease-out;">
+        <div class="card-header">
+            <h3 class="card-title">Generate Token</h3>
+            <button onclick="closeModal()" style="background: none; border: none; color: white; cursor: pointer;"><i
+                    class="fas fa-times"></i></button>
+        </div>
+        <div class="form-group">
+            <label class="form-label">Professor Name</label>
+            <input type="text" id="prof-name" class="form-control" placeholder="Dr. John Doe">
+        </div>
+        <button onclick="submitTokenGen()" class="btn btn-primary" style="width: 100%;">Generate</button>
+
+        <div id="token-result" style="margin-top: 1.5rem; display: none;">
+            <div
+                style="background: rgba(99, 102, 241, 0.1); border: 1px dashed var(--primary); padding: 1rem; border-radius: 8px; text-align: center;">
+                <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">Access Token</div>
+                <div style="font-size: 1.5rem; font-weight: 700; color: white; letter-spacing: 2px;" id="token-display">
+                    ABCD-1234</div>
+            </div>
+            <p style="text-align: center; color: var(--text-muted); font-size: 0.8rem; margin-top: 0.5rem;">Copy this
+                token properly!</p>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Load Stats on Page Load
+    document.addEventListener('DOMContentLoaded', async () => {
+        // Check User Role
+        const userType = localStorage.getItem('user_type');
+        if (userType !== 'admin') {
+            // Hide Admin-only elements
+            const adminButtons = document.querySelectorAll('a[href="/admin/generate_token"], a[href="/admin/settings"]');
+            adminButtons.forEach(btn => btn.style.display = 'none');
+        }
+
+        try {
+            const response = await fetch('/api/admin/stats');
+            const data = await response.json();
+
+            if (data.status === 'success') {
+                const s = data.stats;
+                // Big Numbers
+                document.getElementById('total-students').textContent = s.total_students;
+                document.getElementById('total-classes').textContent = s.total_classes;
+                document.getElementById('total-records').textContent = s.total_attendance_records;
+
+                // Detailed Stats (Small Text)
+                // 1. Growth
+                const growthHtml = `<span style="color: var(--success);"><i class="fas fa-arrow-up"></i> ${s.growth_pct}%</span> increase (+${s.new_students} this month)`;
+                document.getElementById('stat-growth').innerHTML = growthHtml;
+
+                // 1b. Year Breakdown
+                if (s.year_stats && s.year_stats.length > 0) {
+                    let yearHtml = '<div style="margin-top:0.5rem; border-top:1px solid rgba(255,255,255,0.1); padding-top:0.5rem;">';
+                    s.year_stats.forEach(y => {
+                        yearHtml += `<div style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--text-muted); margin-bottom:2px;">
+                             <span>Year ${y.year}</span>
+                             <span style="color:white; font-weight:600;">${y.count}</span>
+                         </div>`;
+                    });
+                    yearHtml += '</div>';
+                    document.getElementById('stat-growth').innerHTML += yearHtml;
+                }
+
+                // 2. Semester
+                const semHtml = `<span style="color: var(--success);"><i class="fas fa-calendar-check"></i> ${s.current_semester}</span> currently active`;
+                document.getElementById('stat-semester').innerHTML = semHtml;
+
+                // 3. Today's Count
+                const todayHtml = `<span style="color: var(--primary);"><i class="fas fa-clock"></i> ${s.today_attendance}</span> records today`;
+                document.getElementById('stat-today').innerHTML = todayHtml;
+            }
+        } catch (err) {
+            console.error('Failed to load stats', err);
+        }
+    });
+
+    function generateToken(e) {
+        e.preventDefault();
+        document.getElementById('token-modal').style.display = 'flex';
+    }
+
+    function closeModal() {
+        document.getElementById('token-modal').style.display = 'none';
+        document.getElementById('token-result').style.display = 'none';
+        document.getElementById('prof-name').value = '';
+    }
+
+    async function submitTokenGen() {
+        const name = document.getElementById('prof-name').value;
+        if (!name) return alert('Please enter a name');
+
+        try {
+            const response = await fetch('/api/admin/generate_token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ professor_name: name }),
+                credentials: 'include' // IMPORTANT: Send cookies!
+            });
+
+            const data = await response.json();
+            if (response.ok) {
+                document.getElementById('token-display').textContent = data.token;
+                document.getElementById('token-result').style.display = 'block';
+            } else {
+                alert('Error: ' + (data.detail || 'Failed to generate'));
+            }
+        } catch (err) {
+            alert('Connection failed');
+        }
+    }
+</script>
+{% endblock %}

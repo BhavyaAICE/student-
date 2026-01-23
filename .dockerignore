@@ -1,0 +1,91 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+ENV/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Git
+.git/
+.gitignore
+
+# Data directories (will be mounted as volumes)
+database/
+attendance_data/
+temp/
+db_images/
+temp_images/
+
+# Logs
+*.log
+logs/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Documentation (not needed in container)
+*.md
+!README.md
+
+# Certificates (should be mounted separately in production)
+*.pem
+
+# Backup files
+*.bak
+*.backup
+backup*.sql
+
+# Test files
+test/
+tests/
+*.test.py
+
+# Coverage
+.coverage
+htmlcov/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Excel reports (generated at runtime)
+*.xlsx
+
+# Batch scripts (Windows-specific)
+*.bat
+*.ps1

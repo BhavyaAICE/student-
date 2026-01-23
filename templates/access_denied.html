@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Access Denied - Student ATD</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body>
+    <div class="container small-container">
+        <header>
+            <h1 class="gradient-text">Access Denied</h1>
+            <p>Authentication Required</p>
+        </header>
+
+        <main>
+            <section class="card error-card" style="text-align: center;">
+                <div class="error-icon" style="font-size: 4rem; color: var(--danger); margin-bottom: 1.5rem;">
+                    <i class="fas fa-shield-alt"></i>
+                </div>
+                <h2>Unauthorized Access</h2>
+                <p style="color: var(--text-muted); margin: 1rem 0 2rem;">
+                    This portal is restricted to authorized professors. Please use the unique link provided by your
+                    administrator.
+                </p>
+                <div class="actions">
+                    <a href="/admin/login" class="btn btn-secondary">Admin Login</a>
+                </div>
+            </section>
+        </main>
+    </div>
+</body>
+
+</html>

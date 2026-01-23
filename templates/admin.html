@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - Student ATD</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body class="admin-body">
+    <div class="container">
+        <header>
+            <div class="header-nav">
+                <a href="/" class="back-link"><i class="fas fa-arrow-left"></i> Home</a>
+                <a href="/admin/logout" class="logout-link"><i class="fas fa-sign-out-alt"></i> Logout</a>
+            </div>
+            <h1><span class="gradient-text">Admin</span> Dashboard</h1>
+            <p>Attendance Management & System Oversight</p>
+        </header>
+
+        <main class="admin-grid">
+            <div class="admin-col">
+                <section class="card auth-management" style="margin-bottom: 2rem;">
+                    <div class="card-header">
+                        <h2><i class="fas fa-key"></i> Access Management</h2>
+                    </div>
+                    <div class="token-generator">
+                        <div class="input-group">
+                            <label>Professor Name</label>
+                            <input type="text" id="prof-name" placeholder="Name of professor">
+                        </div>
+                        <button onclick="generateToken()" class="btn btn-primary btn-block">
+                            <i class="fas fa-plus"></i> Generate Access Link
+                        </button>
+                    </div>
+                    <div class="active-tokens" style="margin-top: 2rem;">
+                        <h3>Active Links</h3>
+                        <ul id="token-list" class="file-list">
+                            {% for token, info in tokens.items() %}
+                            <li id="tk-{{ token }}">
+                                <div class="file-info">
+                                    <i class="fas fa-link"></i>
+                                    <div>
+                                        <div class="bold">{{ info.name }}</div>
+                                        <div class="small">Code: {{ token }}</div>
+                                    </div>
+                                </div>
+                                <div class="token-actions">
+                                    <button onclick="copyLink('{{ token }}')" class="btn btn-icon" title="Copy Link">
+                                        <i class="fas fa-copy"></i>
+                                    </button>
+                                    <button onclick="revokeToken('{{ token }}')" class="btn btn-icon"
+                                        style="color: var(--danger)" title="Revoke">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </section>
+
+                <section class="card attendance-files">
+                    <div class="card-header">
+                        <h2><i class="fas fa-file-excel"></i> Attendance Records</h2>
+                    </div>
+                    <div class="list-wrapper">
+                        {% if files %}
+                        <ul class="file-list">
+                            {% for file in files %}
+                            <li>
+                                <div class="file-info">
+                                    <i class="fas fa-table"></i>
+                                    <span>{{ file }}</span>
+                                </div>
+                                <a href="/download/{{ file }}" class="btn btn-icon btn-download" title="Download Excel">
+                                    <i class="fas fa-download"></i>
+                                </a>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% else %}
+                        <div class="empty-state">
+                            <i class="fas fa-folder-open"></i>
+                            <p>No attendance files generated yet.</p>
+                        </div>
+                        {% endif %}
+                    </div>
+                </section>
+            </div>
+
+            <div class="admin-col">
+                <section class="card student-db">
+                    <div class="card-header">
+                        <h2><i class="fas fa-user-graduate"></i> Registered Students</h2>
+                        <span class="badge">{{ students|length }} Students</span>
+                    </div>
+                    <div class="table-wrapper">
+                        {% if students %}
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Roll No</th>
+                                    <th>Name</th>
+                                    <th>College ID</th>
+                                    <th>Date</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for student in students %}
+                                <tr>
+                                    <td>{{ student['Roll Number'] }}</td>
+                                    <td class="bold">{{ student['Name'] }}</td>
+                                    <td>{{ student['College ID'] }}</td>
+                                    <td class="small">{{ student['Registration Date'].split(' ')[0] }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                        {% else %}
+                        <div class="empty-state">
+                            <i class="fas fa-users-slash"></i>
+                            <p>No students registered in database.</p>
+                        </div>
+                        {% endif %}
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        async function generateToken() {
+            const name = document.getElementById('prof-name').value;
+            if (!name) return alert("Please enter professor name");
+
+            const res = await fetch('/admin/generate_token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name })
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+                location.reload();
+            }
+        }
+
+        async function revokeToken(token) {
+            if (!confirm("Revoke this access link?")) return;
+            const res = await fetch('/admin/revoke_token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token })
+            });
+            if ((await res.json()).status === 'success') {
+                const el = document.getElementById('tk-' + token);
+                if (el) el.remove();
+            }
+        }
+
+        function copyLink(token) {
+            const url = window.location.origin + '/?token=' + token;
+            navigator.clipboard.writeText(url);
+            alert("Professor link copied to clipboard!");
+        }
+    </script>
+</body>
+
+</html>

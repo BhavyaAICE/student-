@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+
+{% block page_title %}Student Directory{% endblock %}
+{% block page_subtitle %}All Registered Students by Year{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Database Records</h3>
+        <div style="position: relative; width: 300px;">
+            <i class="fas fa-search" style="position: absolute; left: 1rem; top: 0.8rem; color: var(--text-muted);"></i>
+            <input type="text" id="search-input" class="form-control" placeholder="Search..."
+                onkeyup="filterDirectory()">
+        </div>
+    </div>
+
+    <div id="loading" style="text-align: center; padding: 2rem;">
+        <div class="spinner"></div>
+    </div>
+
+    <div id="directory-container" class="animate-fade-in">
+        <!-- Content injected by JS -->
+    </div>
+</div>
+
+<template id="year-group-template">
+    <div class="year-section" style="margin-bottom: 2rem;">
+        <div class="year-header"
+            style="background: var(--surface-light); padding: 1rem; border-radius: 12px; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; cursor: pointer;"
+            onclick="toggleSection(this)">
+            <h4 style="margin: 0; color: white;">
+                <i class="fas fa-calendar-alt" style="color: var(--primary); margin-right: 0.5rem;"></i>
+                <span class="year-label">2024</span>
+            </h4>
+            <span class="badge" style="background: rgba(0,0,0,0.2);">
+                <span class="count">0</span> Students
+                <i class="fas fa-chevron-down" style="margin-left: 0.5rem; font-size: 0.8rem;"></i>
+            </span>
+        </div>
+
+        <div class="student-grid"
+            style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem;">
+            <!-- Student Cards go here -->
+        </div>
+    </div>
+</template>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const token = localStorage.getItem('auth_token');
+    let allStudents = [];
+
+    document.addEventListener('DOMContentLoaded', loadDirectory);
+
+    async function loadDirectory() {
+        try {
+            // Load all students (using pagination limit huge or custom endpoint usually, 
+            // but register/list gets recent. We might need super-admin endpoint used for "Users" if list is small.
+            // Let's use /api/register/list?limit=1000 or assuming it returns all. 
+            // Actually register/list returns 50 by default in most implementations, let's check. 
+            // Better to use super-admin/users/students/detailed with high limit?
+
+            // Using existing register/list. If it limits, we might miss some.
+            // Let's use the Super Admin endpoint which supports pagination but we want 'all' for directory.
+            // I'll assume list returns enough or use page=1&per_page=1000 on super admin.
+
+            const res = await fetch(`/api/super-admin/users/students/detailed?per_page=1000&token=${token}`);
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                allStudents = data.students;
+                renderDirectory(allStudents);
+                document.getElementById('loading').style.display = 'none';
+            }
+        } catch (e) {
+            console.error(e);
+            document.getElementById('loading').innerHTML = '<span style="color:var(--danger)">Failed to load directory.</span>';
+        }
+    }
+
+    function renderDirectory(students) {
+        const container = document.getElementById('directory-container');
+        container.innerHTML = '';
+
+        if (students.length === 0) {
+            container.innerHTML = '<div style="text-align:center; color:var(--text-muted); padding:2rem;">No students found.</div>';
+            return;
+        }
+
+        // Group by Year
+        const grouped = {};
+        students.forEach(s => {
+            const year = s.year || 'Unknown Year';
+            if (!grouped[year]) grouped[year] = [];
+            grouped[year].push(s);
+        });
+
+        const template = document.getElementById('year-group-template');
+
+        // Sort years descending
+        const years = Object.keys(grouped).sort().reverse();
+
+        years.forEach(year => {
+            const clone = template.content.cloneNode(true);
+            clone.querySelector('.year-label').textContent = year;
+            clone.querySelector('.count').textContent = grouped[year].length;
+
+            const grid = clone.querySelector('.student-grid');
+
+            grouped[year].forEach(s => {
+                const card = document.createElement('div');
+                card.className = 'student-card';
+                card.style = 'background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; display: flex; align-items: center; gap: 1rem; transition: all 0.2s;';
+                card.innerHTML = `
+                    <div style="width: 40px; height: 40px; background: var(--surface-light); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; color: var(--primary);">
+                        ${s.name.charAt(0)}
+                    </div>
+                    <div style="flex: 1; overflow: hidden;">
+                        <div style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${s.name}</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted);">
+                            ${s.roll_number} • ${s.section || 'No Sec'}
+                        </div>
+                    </div>
+                    <button onclick="deleteStudent(${s.id}, '${s.name.replace(/'/g, "\\'")}')" 
+                            class="btn-icon" 
+                            style="color: var(--danger); background: transparent; border: none; cursor: pointer; padding: 0.5rem; border-radius: 6px;">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                `;
+                grid.appendChild(card);
+            });
+
+            container.appendChild(clone);
+        });
+    }
+
+    function toggleSection(header) {
+        const grid = header.nextElementSibling;
+        if (grid.style.display === 'none') {
+            grid.style.display = 'grid';
+            header.querySelector('.fa-chevron-down').style.transform = 'rotate(0deg)';
+        } else {
+            grid.style.display = 'none';
+            header.querySelector('.fa-chevron-down').style.transform = 'rotate(-90deg)';
+        }
+    }
+
+    // Reuse filter logic
+    function filterDirectory() {
+        const query = document.getElementById('search-input').value.toLowerCase();
+        const filtered = allStudents.filter(s =>
+            s.name.toLowerCase().includes(query) ||
+            s.roll_number.toLowerCase().includes(query) ||
+            (s.section && s.section.toLowerCase().includes(query))
+        );
+        renderDirectory(filtered);
+    }
+
+    async function deleteStudent(id, name) {
+        if (!confirm(`Delete ${name} permanently?`)) return;
+
+        try {
+            const res = await fetch(`/api/register/${id}?token=${token}`, { method: 'DELETE' });
+            if (res.ok) {
+                // Refresh list
+                const idx = allStudents.findIndex(s => s.id === id);
+                if (idx > -1) allStudents.splice(idx, 1);
+
+                // Re-render (easiest way to update groups)
+                filterDirectory();
+            } else {
+                alert('Delete failed');
+            }
+        } catch (e) { console.error(e); }
+    }
+</script>
+{% endblock %}

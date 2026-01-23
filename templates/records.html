@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+
+{% block page_title %}Attendance Records{% endblock %}
+{% block page_subtitle %}Search and Filter Data{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div style="display: flex; gap: 1rem; align-items: center;">
+            <h3 class="card-title">Database Records</h3>
+            <div style="position: relative;">
+                <i class="fas fa-search"
+                    style="position: absolute; left: 1rem; top: 0.8rem; color: var(--text-muted); font-size: 0.9rem;"></i>
+                <input type="text" id="search-input" class="form-control"
+                    style="padding-left: 2.5rem; width: 300px; font-size: 0.9rem;"
+                    placeholder="Search Name, Roll No or Period..." onkeyup="filterTable()">
+            </div>
+        </div>
+
+        <div style="display: flex; gap: 0.5rem;">
+            <button onclick="refreshData()" class="btn btn-secondary" style="padding: 0.5rem 1rem; font-size: 0.9rem;">
+                <i class="fas fa-sync-alt"></i> Refresh
+            </button>
+            <a href="/api/admin/attendance/export?token=" id="export-btn" class="btn btn-primary"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem;">
+                <i class="fas fa-file-excel"></i> Export Excel
+            </a>
+        </div>
+    </div>
+
+    <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse;">
+            <thead>
+                <tr style="text-align: left; border-bottom: 1px solid var(--border); background: rgba(0,0,0,0.2);">
+                    <th class="th-cell">Date</th>
+                    <th class="th-cell">Time</th>
+                    <th class="th-cell">Student Info</th>
+                    <th class="th-cell">Period</th>
+                    <th class="th-cell">Status</th>
+                </tr>
+            </thead>
+            <tbody id="records-table">
+                <tr>
+                    <td colspan="5" style="text-align: center; padding: 2rem; color: var(--text-muted);">
+                        Loading records...
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pagination"
+        style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">
+        <div>Showing recent 50 records</div>
+        <!-- Pagination controls could go here -->
+    </div>
+</div>
+
+<style>
+    .th-cell {
+        padding: 1rem;
+        font-weight: 500;
+        color: var(--text-muted);
+        font-size: 0.9rem;
+        white-space: nowrap;
+    }
+
+    .td-cell {
+        padding: 1rem;
+        border-bottom: 1px solid var(--border);
+    }
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const token = localStorage.getItem('auth_token');
+
+    document.addEventListener('DOMContentLoaded', () => {
+        // Update export link
+        document.getElementById('export-btn').href = `/api/admin/attendance/export?token=${token}`;
+        refreshData();
+    });
+
+    async function refreshData() {
+        if (!token) return alert('Please login first');
+
+        try {
+            const response = await fetch(`/api/attendance/records?token=${token}&limit=100`);
+            const data = await response.json();
+
+            const tbody = document.getElementById('records-table');
+            tbody.innerHTML = '';
+
+            if (data.count === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 2rem;">No records found</td></tr>';
+                return;
+            }
+
+            data.records.forEach(row => {
+                const tr = `
+                <tr>
+                    <td class="td-cell" style="color: var(--text-muted);">${row.date}</td>
+                    <td class="td-cell" style="font-family: monospace;">${row.time}</td>
+                    <td class="td-cell">
+                        <div style="font-weight: 600;">${row.name}</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted);">${row.roll_number}</div>
+                    </td>
+                    <td class="td-cell">
+                        <span style="background: rgba(99, 102, 241, 0.1); color: var(--primary-light); padding: 2px 8px; border-radius: 4px; font-size: 0.85rem;">
+                            ${row.period}
+                        </span>
+                    </td>
+                    <td class="td-cell">
+                        <span style="color: var(--success);"><i class="fas fa-check-circle"></i> Present</span>
+                    </td>
+                </tr>
+               `;
+                tbody.innerHTML += tr;
+            });
+
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    function filterTable() {
+        const input = document.getElementById('search-input');
+        const filter = input.value.toUpperCase();
+        const table = document.getElementById('records-table');
+        const tr = table.getElementsByTagName('tr');
+
+        for (i = 0; i < tr.length; i++) {
+            // Check Name (col 2) and Period (col 3)
+            const tdName = tr[i].getElementsByTagName("td")[2];
+            const tdPeriod = tr[i].getElementsByTagName("td")[3];
+
+            if (tdName || tdPeriod) {
+                const txtValue = (tdName.textContent || tdName.innerText) + (tdPeriod.textContent || tdPeriod.innerText);
+                if (txtValue.toUpperCase().indexOf(filter) > -1) {
+                    tr[i].style.display = "";
+                } else {
+                    tr[i].style.display = "none";
+                }
+            }
+        }
+    }
+</script>
+{% endblock %}

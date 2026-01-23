@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Login - Student ATD</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body class="login-body">
+    <div class="container small-container">
+        <header>
+            <h1><span class="gradient-text">Admin</span> Access</h1>
+            <p>Authorized Personnel Only</p>
+        </header>
+
+        <main>
+            <section class="card login-card">
+                <form action="/admin/login" method="POST" class="form-side">
+                    <div class="input-group">
+                        <label for="password">Security Password</label>
+                        <input type="password" id="password" name="password" placeholder="••••••••" required autofocus>
+                    </div>
+
+                    {% if error %}
+                    <p class="error-text"><i class="fas fa-exclamation-circle"></i> {{ error }}</p>
+                    {% endif %}
+
+                    <button type="submit" class="btn btn-primary btn-block">
+                        <i class="fas fa-sign-in-alt"></i> Unlock Dashboard
+                    </button>
+                </form>
+            </section>
+        </main>
+
+        <footer>
+            <p>&copy; 2026 Secured Attendance System</p>
+        </footer>
+    </div>
+</body>
+
+</html>

@@ -1,0 +1,379 @@
+{% extends "base.html" %}
+
+{% block page_title %}Attendance Scanner{% endblock %}
+{% block page_subtitle %}Process Class Photos{% endblock %}
+
+{% block content %}
+<div class="dashboard-grid" style="grid-template-columns: 2fr 1fr; gap: 2rem;">
+    <!-- Main Scanner Area -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Upload or Capture Class Photo</h3>
+            <div class="tabs" style="margin-bottom: 0;">
+                <div class="tab active" onclick="switchMethod('upload')"
+                    style="padding: 0.5rem 1rem; font-size: 0.9rem;">Upload File</div>
+                <div class="tab" onclick="switchMethod('camera')" style="padding: 0.5rem 1rem; font-size: 0.9rem;">Live
+                    Camera</div>
+            </div>
+        </div>
+
+        <!-- Method 1: Upload -->
+        <div id="upload-area"
+            style="text-align: center; border: 2px dashed var(--border); border-radius: 12px; padding: 3rem; transition: all 0.3s;">
+            <i class="fas fa-cloud-upload-alt" style="font-size: 3rem; color: var(--primary); margin-bottom: 1rem;"></i>
+            <h4 style="color: white; margin-bottom: 0.5rem;">Drag & Drop Class Photo</h4>
+            <p style="color: var(--text-muted); margin-bottom: 1.5rem;">Supports JPG, PNG (Max 10MB)</p>
+
+            <input type="file" id="file-input" accept="image/*" style="display: none;"
+                onchange="handleFileSelect(event)">
+            <button onclick="document.getElementById('file-input').click()" class="btn btn-secondary">
+                Select from Device
+            </button>
+        </div>
+
+        <!-- Method 2: Camera -->
+        <div id="camera-area" class="hidden">
+            <div
+                style="position: relative; aspect-ratio: 16/9; background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 1rem;">
+                <video id="webcam" autoplay playsinline style="width: 100%; height: 100%; object-fit: cover;"></video>
+                <canvas id="canvas" style="display: none;"></canvas>
+            </div>
+
+            <div style="display: flex; gap: 1rem;">
+                <button onclick="startCamera()" class="btn btn-secondary" style="flex: 1;">Start Feed</button>
+                <button onclick="capturePhoto()" class="btn btn-primary" style="flex: 1;">Capture Class</button>
+            </div>
+        </div>
+
+        <!-- Preview Area -->
+        <div id="preview-area" class="hidden" style="margin-top: 2rem;">
+            <h4 style="color: var(--text-muted); margin-bottom: 1rem;">Preview</h4>
+            <img id="image-preview" src="" style="width: 100%; border-radius: 12px; border: 1px solid var(--border);">
+
+            <!-- Metadata Form -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.5rem;">
+                <div class="form-group">
+                    <label class="form-label">Period / Subject</label>
+                    <input type="text" id="period" class="form-control" placeholder="e.g. Mathematics" value="Math">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Date</label>
+                    <input type="date" id="date" class="form-control">
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
+                <div class="form-group">
+                    <label class="form-label">Section (Optional)</label>
+                    <input type="text" id="section" class="form-control" placeholder="e.g. A, B, CS-1">
+                    <small style="color: var(--text-muted); font-size: 0.8rem;">Leave empty to scan all sections</small>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Year (Optional)</label>
+                    <input type="text" id="year" class="form-control" placeholder="e.g. 2024, 1st Year">
+                    <small style="color: var(--text-muted); font-size: 0.8rem;">Leave empty to scan all years</small>
+                </div>
+            </div>
+
+            <button onclick="processAttendance()" class="btn btn-primary" style="width: 100%; margin-top: 1rem;"
+                id="process-btn">
+                <i class="fas fa-magic"></i> Process Attendance
+            </button>
+        </div>
+    </div>
+
+    <!-- Status & Results Sidebar -->
+    <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <!-- Progress Card -->
+        <div class="card hidden" id="progress-card">
+            <h3 class="card-title" style="margin-bottom: 1rem;">Processing Status</h3>
+
+            <div style="text-align: center; margin-bottom: 1.5rem;">
+                <div class="spinner" id="status-icon" style="margin: 0 auto 1rem;"></div>
+                <div id="status-text" style="color: var(--primary-light); font-weight: 600;">Analyzing Faces...</div>
+            </div>
+
+            <div style="background: rgba(255,255,255,0.1); height: 8px; border-radius: 4px; overflow: hidden;">
+                <div id="progress-bar"
+                    style="width: 0%; height: 100%; background: var(--gradient-primary); transition: width 0.5s;"></div>
+            </div>
+        </div>
+
+        <!-- Results Summary -->
+        <div class="card">
+            <h3 class="card-title">Scan History</h3>
+            <div id="history-log" style="font-size: 0.9rem;">
+                <div style="padding: 1rem; text-align: center; color: var(--text-muted);">
+                    No scans in this session
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .spinner {
+        width: 40px;
+        height: 40px;
+        border: 4px solid rgba(99, 102, 241, 0.3);
+        border-top: 4px solid var(--primary);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
+    }
+</style>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentImageBase64 = null;
+    const token = localStorage.getItem('auth_token');
+
+    // Set default date to today
+    document.getElementById('date').valueAsDate = new Date();
+
+    function switchMethod(method) {
+        if (method === 'upload') {
+            document.getElementById('upload-area').classList.remove('hidden');
+            document.getElementById('camera-area').classList.add('hidden');
+            // stop cam
+            if (videoStream) videoStream.getTracks().forEach(track => track.stop());
+        } else {
+            document.getElementById('upload-area').classList.add('hidden');
+            document.getElementById('camera-area').classList.remove('hidden');
+        }
+    }
+
+    function handleFileSelect(event) {
+        const file = event.target.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                currentImageBase64 = e.target.result;
+                showPreview(currentImageBase64);
+            };
+            reader.readAsDataURL(file);
+        }
+    }
+
+    // Camera functions
+    let videoStream = null;
+    async function startCamera() {
+        try {
+            // Mobile Optimization: Prefer Back Camera ('environment')
+            const constraints = {
+                video: {
+                    facingMode: 'environment', // Tries to use Back Camera
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
+                }
+            };
+
+            videoStream = await navigator.mediaDevices.getUserMedia(constraints);
+            document.getElementById('webcam').srcObject = videoStream;
+
+            // Allow video to play on iOS
+            document.getElementById('webcam').setAttribute("playsinline", true);
+        } catch (e) {
+            console.error(e);
+            alert('Camera access failed. Note: On mobile, you might need HTTPS.');
+        }
+    }
+
+    function capturePhoto() {
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        currentImageBase64 = canvas.toDataURL('image/jpeg');
+        showPreview(currentImageBase64);
+    }
+
+    function showPreview(src) {
+        document.getElementById('image-preview').src = src;
+        document.getElementById('preview-area').classList.remove('hidden');
+        document.getElementById('preview-area').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    async function processAttendance() {
+        if (!token) return alert('Please login first');
+        if (!currentImageBase64) return;
+
+        // Auto-append time to distinguish sessions (User Request: "two classes can happen")
+        let periodVal = document.getElementById('period').value;
+        const timeParams = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (!periodVal.includes('(')) {
+            // Only append if not seemingly already formatted or specific
+            periodVal = `${periodVal} (${timeParams})`;
+        }
+
+        const payload = {
+            image: currentImageBase64.split(',')[1],
+            period: periodVal,
+            date: document.getElementById('date').value,
+            section: document.getElementById('section').value || null,
+            year: document.getElementById('year').value || null
+        };
+
+        // UI Updates
+        document.getElementById('process-btn').disabled = true;
+        document.getElementById('progress-card').classList.remove('hidden');
+        // Reset Status UI
+        const spinner = document.getElementById('status-icon');
+        spinner.className = 'spinner';
+        spinner.style.display = 'block';
+
+        document.getElementById('progress-bar').style.width = '20%';
+
+        try {
+            const response = await fetch(`/api/attendance/scan?token=${token}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                // Poll for status
+                pollStatus(data.task_id);
+            } else {
+                throw new Error(data.detail);
+            }
+        } catch (err) {
+            alert('Scan failed: ' + err.message);
+            document.getElementById('process-btn').disabled = false;
+        }
+    }
+
+    async function pollStatus(taskId) {
+        const statusText = document.getElementById('status-text');
+        const progressBar = document.getElementById('progress-bar');
+
+        const interval = setInterval(async () => {
+            try {
+                const res = await fetch(`/api/attendance/status/${taskId}`);
+                const data = await res.json();
+
+                statusText.textContent = `Status: ${data.status.toUpperCase()}`;
+
+                if (data.status === 'processing') {
+                    progressBar.style.width = '60%';
+                } else if (data.status === 'completed') {
+                    clearInterval(interval);
+                    progressBar.style.width = '100%';
+                    progressBar.style.background = 'var(--success)';
+                    statusText.textContent = 'DONE! Attendance Marked';
+
+                    // Stop Spinner
+                    const spinner = document.getElementById('status-icon');
+                    spinner.className = 'fas fa-check-circle';
+                    spinner.style.fontSize = '40px';
+                    spinner.style.color = 'var(--success)';
+                    spinner.style.animation = 'none';
+
+                    // Add to log
+                    addToLog(data.result);
+                    document.getElementById('process-btn').disabled = false;
+
+                    // Auto-hide after 5 seconds
+                    setTimeout(() => {
+                        document.getElementById('progress-card').classList.add('hidden');
+                    }, 5000);
+                } else if (data.status === 'failed') {
+                    clearInterval(interval);
+                    progressBar.style.background = 'var(--danger)';
+                    statusText.textContent = 'FAILED';
+                    alert('Processing Error: ' + data.error);
+                }
+            } catch (e) { console.error(e); }
+        }, 2000);
+    }
+
+    async function addToLog(result) {
+        const log = document.getElementById('history-log');
+
+        // Build names list
+        let namesHtml = '';
+        if (result.students && result.students.length > 0) {
+            namesHtml = '<div style="margin-top:0.5rem; padding-top:0.5rem; border-top:1px dashed rgba(0,0,0,0.1);">';
+            result.students.forEach(s => {
+                namesHtml += `<div style="display:flex; justify-content:space-between; margin-bottom:2px;">
+                    <span>${s.name}</span>
+                    <span style="opacity:0.7; font-size:0.75em;">${s.roll}</span>
+                </div>`;
+            });
+            namesHtml += '</div>';
+        }
+
+        // Create log ID
+        const logId = 'log-' + new Date().getTime();
+
+        // Simple log entry
+        const entryHtml = `
+            <div id="${logId}" style="background: rgba(16, 185, 129, 0.1); padding: 0.75rem; border-radius: 8px; border-left: 4px solid var(--success); margin-bottom: 0.5rem; color: var(--text);">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div style="font-weight: 600; font-size: 0.85rem; color: var(--success-dark);">Scan Completed: ${result.marked_count} Present</div>
+                    <div style="font-size: 0.75rem; opacity: 0.7;">${new Date().toLocaleTimeString()}</div>
+                </div>
+                ${namesHtml}
+                <div class="absentee-list"></div>
+            </div>
+        `;
+        log.innerHTML = entryHtml + log.innerHTML;
+
+        // Smart Absentee Detection
+        if (result.students && result.students.length > 0) {
+            // Find dominant section
+            const sections = {};
+            result.students.forEach(s => {
+                // If section is available in result. If not, we might miss it.
+                // Assuming result has section info. If not, this logic gracefully skips.
+                if (s.section) sections[s.section] = (sections[s.section] || 0) + 1;
+            });
+
+            let topSection = null;
+            let maxCount = 0;
+            for (const [sec, count] of Object.entries(sections)) {
+                if (count > maxCount) { maxCount = count; topSection = sec; }
+            }
+
+            if (topSection) {
+                try {
+                    const res = await fetch(`/api/register/list?section=${encodeURIComponent(topSection)}&limit=100&token=${localStorage.getItem('auth_token')}`);
+                    const data = await res.json();
+
+                    if (data.status === 'success') {
+                        const allInSec = data.students;
+                        const presentRolls = new Set(result.students.map(s => s.roll));
+
+                        const absent = allInSec.filter(s => !presentRolls.has(s.roll_number));
+
+                        if (absent.length > 0) {
+                            const absContainer = document.querySelector(`#${logId} .absentee-list`);
+                            absContainer.innerHTML = `
+                                <div style="margin-top:0.5rem; border-top:1px dashed rgba(239,68,68,0.3); padding-top:0.5rem;">
+                                    <div style="color:var(--danger); font-size:0.8rem; font-weight:600; margin-bottom:2px;">⚠️ Absent in ${topSection}:</div>
+                                    <div style="font-size:0.75rem; color:var(--text-muted); line-height: 1.4;">
+                                        ${absent.map(a => a.name).join(', ')}
+                                    </div>
+                                </div>`;
+                        }
+                    }
+                } catch (e) { console.error("Absentee check error", e); }
+            }
+        }
+    }
+</script>
+{% endblock %}

@@ -31,6 +31,8 @@ venv.bak/
 .venv/
 
 # Environment Variables
+
+# Environment Variables
 .env
 .env.local
 .env.*.local

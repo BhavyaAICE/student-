@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/0"
     
     # Security
-    ADMIN_PASSWORD: str = "THEDAWN"  # Change in production
-    SUPER_ADMIN_PASSWORD: str = "Anand@ADMIN"  # Change in production
+    ADMIN_PASSWORD: str = "admin123"  # Default, override in .env
+    SUPER_ADMIN_PASSWORD: str = "admin123"  # Default, override in .env
     SECRET_KEY: str = "super_secret_key_change_this"
     
     # Application Paths

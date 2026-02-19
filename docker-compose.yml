@@ -9,9 +9,12 @@ services:
     env_file:
       - .env
     volumes:
+      - ./backend/.env:/app/.env
       - ./database:/app/database
       - ./attendance_data:/app/attendance_data
       - ./temp:/app/temp
+      - ./uploads:/app/uploads
+      - ./static:/app/static
     environment:
       - DATABASE_URL=postgresql://postgres:root@db:5432/attendance_db
       - CELERY_BROKER_URL=redis://redis:6379/0
@@ -26,9 +29,12 @@ services:
     env_file:
       - .env
     volumes:
+      - ./backend/.env:/app/.env
       - ./database:/app/database
       - ./attendance_data:/app/attendance_data
       - ./temp:/app/temp
+      - ./uploads:/app/uploads
+      - ./static:/app/static
     environment:
       - DATABASE_URL=postgresql://postgres:root@db:5432/attendance_db
       - CELERY_BROKER_URL=redis://redis:6379/0

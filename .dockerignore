@@ -27,6 +27,7 @@ env/
 
 # IDE
 .vscode/
+.cursor/
 .idea/
 *.swp
 *.swo
@@ -41,12 +42,16 @@ desktop.ini
 .git/
 .gitignore
 
+# Mobile app (not needed in backend container)
+mobile/
+
 # Data directories (will be mounted as volumes)
 database/
 attendance_data/
 temp/
 db_images/
 temp_images/
+uploads/
 
 # Logs
 *.log
@@ -81,11 +86,19 @@ htmlcov/
 # Docker
 Dockerfile
 docker-compose.yml
+docker-compose.prod.yml
 .dockerignore
 
 # Excel reports (generated at runtime)
 *.xlsx
 
-# Batch scripts (Windows-specific)
+# Batch/shell scripts
 *.bat
 *.ps1
+*.sh
+
+# Zip files
+*.zip
+
+# Gemini
+.gemini/

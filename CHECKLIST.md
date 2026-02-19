@@ -1,4 +1,5 @@
-# 🎯 Pre-Deployment Checklist
+
+show slice # 🎯 Pre-Deployment Checklist
 
 Use this checklist before pushing to GitHub and deploying to your server.
 

@@ -11,10 +11,12 @@ services:
     env_file:
       - .env
     volumes:
+      - ./backend/.env:/app/.env
       - ./database:/app/database
       - ./attendance_data:/app/attendance_data
       - ./temp:/app/temp
       - ./static/student_images:/app/static/student_images
+      - ./uploads:/app/uploads
       - ./logs:/app/logs
       - ./backups:/app/backups
     environment:
@@ -31,7 +33,7 @@ services:
     networks:
       - attendance_network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/docs" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -45,10 +47,12 @@ services:
     env_file:
       - .env
     volumes:
+      - ./backend/.env:/app/.env
       - ./database:/app/database
       - ./attendance_data:/app/attendance_data
       - ./temp:/app/temp
       - ./static/student_images:/app/static/student_images
+      - ./uploads:/app/uploads
       - ./logs:/app/logs
     environment:
       - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-root}@db:5432/${POSTGRES_DB:-attendance_db}
@@ -79,7 +83,7 @@ services:
     networks:
       - attendance_network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -97,7 +101,7 @@ services:
     networks:
       - attendance_network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5

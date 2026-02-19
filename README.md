@@ -2,13 +2,24 @@
 
 A modern, AI-powered student attendance management system using facial recognition technology. Built with FastAPI, PostgreSQL, and DeepFace for accurate and efficient attendance tracking.
 
+## 🏗️ Architecture
+
+This project supports **two frontend options**:
+
+| Mode | Description | Use Case |
+|------|-------------|----------|
+| **Web App** | HTML/Jinja2 templates | Desktop/browser access |
+| **Mobile App** | React Native (Expo) | iOS/Android phones & tablets |
+
+Both use the same FastAPI backend with REST API endpoints.
+
 ## ✨ Features
 
 - **📸 Face Recognition Attendance**: Automated attendance using advanced facial recognition
 - **👨‍💼 Admin Dashboard**: Comprehensive management interface for professors/admins
 - **📊 Real-time Reports**: Generate and export attendance reports in Excel/CSV format
 - **🔒 Secure Authentication**: JWT-based authentication with role-based access control
-- **📱 Mobile-Friendly**: HTTPS support for secure mobile access
+- **📱 Mobile App**: Native React Native app for iOS/Android
 - **🎯 Multi-Year Support**: Manage students across different academic years
 - **🔄 Background Processing**: Asynchronous task processing with Celery
 - **🐳 Docker Ready**: Full Docker containerization for easy deployment
@@ -94,6 +105,31 @@ celery -A app.celery_worker worker --loglevel=info --pool=solo
 # Start web server
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
+
+### Option 3: Mobile App (React Native)
+
+1. **Start the backend** (using Option 1 or 2 above)
+
+2. **Setup mobile app**
+```bash
+cd mobile
+npm install
+```
+
+3. **Configure API URL** - Edit `mobile/src/services/api.js`:
+```javascript
+const API_BASE_URL = 'http://YOUR_COMPUTER_IP:8000';
+```
+
+4. **Start the app**
+```bash
+npx expo start
+```
+
+5. **Test on device** - Scan QR code with Expo Go app
+
+See `mobile/README.md` for detailed mobile development instructions.
+
 
 ## 🔧 Configuration
 

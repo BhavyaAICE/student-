@@ -1344,4 +1344,12 @@ async def get_section_student_counts(
         key = f"{year}-{section}"
         result[key] = count
     
-    return {"counts": result}
+    # Count non-active students (Alumni, Archived, etc.) still linked to this branch
+    active_years = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
+    non_active_count = db.query(func.count(Student.id)).filter(
+        Student.branch_id == branch_id,
+        ~Student.study_year.in_(active_years)
+    ).scalar() or 0
+    
+    return {"counts": result, "non_active_count": non_active_count}
+

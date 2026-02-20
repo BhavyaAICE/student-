@@ -22,6 +22,7 @@ const BranchDetailScreen = ({ route, navigation }) => {
     const { branch } = route.params;
     const [sections, setSections] = useState({});
     const [studentCounts, setStudentCounts] = useState({}); // { '1st Year-A': 45, '1st Year-B': 42 }
+    const [nonActiveCount, setNonActiveCount] = useState(0); // Alumni/Archived students still linked
     const [modalVisible, setModalVisible] = useState(false);
     const [selectedYear, setSelectedYear] = useState(null);
     const [sectionCount, setSectionCount] = useState('');
@@ -46,6 +47,7 @@ const BranchDetailScreen = ({ route, navigation }) => {
             if (response.counts) {
                 setStudentCounts(response.counts);
             }
+            setNonActiveCount(response.non_active_count || 0);
         } catch (error) {
             console.error('Error loading student counts:', error);
         }
@@ -251,6 +253,17 @@ const BranchDetailScreen = ({ route, navigation }) => {
                         );
                     })}
                 </View>
+
+                {/* Alumni/Archived Warning */}
+                {nonActiveCount > 0 && (
+                    <View style={[styles.infoCard, { borderLeftColor: '#F59E0B' }]}>
+                        <Text style={styles.infoTitle}>⚠️ {nonActiveCount} Alumni/Archived Students</Text>
+                        <Text style={styles.infoText}>
+                            There are {nonActiveCount} alumni or archived students still linked to this branch.
+                            They will be automatically unlinked if you delete this branch.
+                        </Text>
+                    </View>
+                )}
 
                 {/* Info Card */}
                 <View style={styles.infoCard}>

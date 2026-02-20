@@ -1564,7 +1564,8 @@ async def delete_branch(
 ):
     """
     Mobile App: Delete a branch.
-    Will fail if students are still assigned to this branch.
+    Will fail if active students (1st-4th Year) are still assigned to this branch.
+    Alumni/Archived students are automatically unlinked before deletion.
     """
     from app.models.schemas import Branch, Student, Section
     
@@ -1572,16 +1573,25 @@ async def delete_branch(
     if not branch:
         raise HTTPException(status_code=404, detail="Branch not found")
     
-    # Check if any students belong to this branch
-    student_count = db.query(func.count(Student.id)).filter(
-        Student.branch_id == branch_id
+    active_years = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
+    
+    # Check if any ACTIVE students belong to this branch
+    active_student_count = db.query(func.count(Student.id)).filter(
+        Student.branch_id == branch_id,
+        Student.study_year.in_(active_years)
     ).scalar() or 0
     
-    if student_count > 0:
+    if active_student_count > 0:
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot delete branch '{branch.name}'. {student_count} students are assigned to it. Remove or reassign students first."
+            detail=f"Cannot delete branch '{branch.name}'. {active_student_count} active students are assigned to it. Remove or reassign students first."
         )
+    
+    # Auto-unlink non-active students (Alumni, Archived, etc.) from this branch
+    non_active_unlinked = db.query(Student).filter(
+        Student.branch_id == branch_id,
+        ~Student.study_year.in_(active_years)
+    ).update({Student.branch_id: None}, synchronize_session=False)
     
     # Delete associated sections
     db.query(Section).filter(Section.branch_id == branch_id).delete()
@@ -1590,7 +1600,11 @@ async def delete_branch(
     db.delete(branch)
     db.commit()
     
-    return {"status": "success", "message": f"Branch '{branch.name}' deleted successfully"}
+    message = f"Branch '{branch.name}' deleted successfully"
+    if non_active_unlinked > 0:
+        message += f" ({non_active_unlinked} Alumni/Archived students were unlinked)"
+    
+    return {"status": "success", "message": message}
 
 
 @router.post("/branches/{branch_id}/sections")
@@ -2361,7 +2375,14 @@ async def get_section_student_counts(
         key = f"{year}-{section}"
         result[key] = count
     
-    return {"counts": result}
+    # Count non-active students (Alumni, Archived, etc.) still linked to this branch
+    active_years = ["1st Year", "2nd Year", "3rd Year", "4th Year"]
+    non_active_count = db.query(func.count(Student.id)).filter(
+        Student.branch_id == branch_id,
+        ~Student.study_year.in_(active_years)
+    ).scalar() or 0
+    
+    return {"counts": result, "non_active_count": non_active_count}
 @router.get("/sections")
 async def get_sections(
     branch_id: int,

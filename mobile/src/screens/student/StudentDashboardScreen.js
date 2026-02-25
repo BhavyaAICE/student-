@@ -7,13 +7,13 @@ import {
     TouchableOpacity,
     RefreshControl,
     StatusBar,
-    SafeAreaView,
     ActivityIndicator,
     Animated,
+    Dimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { colors, spacing, borderRadius, typography, shadows, glass, gradients } from '../../styles/theme';
-import { GlassCard, GradientCard } from '../../components/Cards';
+import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import {
     getStudentSession,
     saveStudentSession,
@@ -26,6 +26,114 @@ import {
 } from '../../services/api';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 
+const { width } = Dimensions.get('window');
+
+// ─── Color Palette (Matching Admin/Portal Theme & New UI) ───
+const C = {
+    navyDeep: '#060e1a',
+    navyPrimary: '#0b1628',
+    navyCard: '#121b2b',       // Slightly lighter for the cards to stand out
+    navyLighter: '#101f36',
+    navyBorder: '#1e2b40',
+    steelBlue: '#3d6a9e',
+    steelLight: '#5a8ec4',
+    white: '#ffffff',
+    whiteMuted: '#c8d6e5',
+    whiteSubtle: '#8a9bb5',
+    green: '#34d399',          // Optimal Neon Green
+    amber: '#fbbf24',          // Low Yellow/Amber
+    red: '#f87171',            // Critical Red
+};
+
+// Helper function for top stats bar colors
+const getHeaderColor = (percentage) => {
+    if (percentage >= 75) return C.green;
+    if (percentage >= 60) return C.amber;
+    return C.red;
+};
+
+// ─── New Stylized Animated Subject Card Component ───
+const AnimatedSubjectCard = ({ subject, index, navigation, student }) => {
+    const fillAnim = useRef(new Animated.Value(0)).current;
+
+    // Determine Status Colors and Labels based on percentage
+    let statusColor = C.red;
+    let statusText = 'CRITICAL';
+    let statusBg = 'rgba(248, 113, 113, 0.12)'; 
+
+    if (subject.percentage >= 75) {
+        statusColor = C.green;
+        statusText = 'OPTIMAL';
+        statusBg = 'rgba(52, 211, 153, 0.12)'; 
+    } else if (subject.percentage >= 60) {
+        statusColor = C.amber;
+        statusText = 'LOW';
+        statusBg = 'rgba(251, 191, 36, 0.12)'; 
+    }
+
+    useEffect(() => {
+        fillAnim.setValue(0);
+        
+        // The background fill animation
+        Animated.timing(fillAnim, {
+            toValue: subject.percentage,
+            duration: 1200, 
+            delay: index * 150, // Staggered waterfall effect
+            useNativeDriver: false, 
+        }).start();
+    }, [subject.percentage]);
+
+    const widthInterpolation = fillAnim.interpolate({
+        inputRange: [0, 100],
+        outputRange: ['0%', '100%'],
+        extrapolate: 'clamp',
+    });
+
+    return (
+        <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('SubjectDetail', {
+                subjectId: subject.subject_id,
+                subjectName: subject.subject_name,
+                collegeId: student.collegeId,
+            })}
+            style={styles.cardContainer}
+        >
+            {/* 1. Animated Background Fill */}
+            <Animated.View style={[styles.cardBgFill, { width: widthInterpolation, backgroundColor: statusBg }]} />
+
+            {/* 2. Left Edge Neon Glow Line */}
+            <View style={[styles.leftGlowLine, { backgroundColor: statusColor, shadowColor: statusColor }]} />
+
+            {/* 3. Card Content (Positioned ABOVE the background fill) */}
+            <View style={styles.cardContent}>
+                
+                {/* Circular Status Ring */}
+                <View style={[styles.circularBadge, { borderColor: statusColor }]}>
+                    <Text style={styles.badgeCodeText} numberOfLines={1}>{subject.subject_code}</Text>
+                    <Text style={[styles.badgePercentText, { color: statusColor }]}>{subject.percentage}%</Text>
+                </View>
+
+                {/* Text and Meta Details */}
+                <View style={styles.infoContainer}>
+                    <Text style={styles.subjectNameText} numberOfLines={1}>{subject.subject_name}</Text>
+                    
+                    <View style={styles.metaRow}>
+                        <Text style={styles.metaClassesText}>{subject.attended_classes} of {subject.total_classes} CLASSES</Text>
+                        <Text style={styles.metaDot}> • </Text>
+                        
+                        {/* Status Pill */}
+                        <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
+                            <Text style={[styles.statusPillText, { color: statusColor }]}>{statusText}</Text>
+                        </View>
+                    </View>
+                </View>
+            </View>
+        </TouchableOpacity>
+    );
+};
+
+
 const StudentDashboardScreen = ({ navigation }) => {
     const [student, setStudent] = useState(null);
     const [subjects, setSubjects] = useState([]);
@@ -34,7 +142,9 @@ const StudentDashboardScreen = ({ navigation }) => {
     const [todayClasses, setTodayClasses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    
     const fadeAnim = useRef(new Animated.Value(0)).current;
+    const slideAnim = useRef(new Animated.Value(30)).current;
 
     // Push Notifications
     const { expoPushToken } = usePushNotifications();
@@ -73,7 +183,7 @@ const StudentDashboardScreen = ({ navigation }) => {
             setSummary(summaryRes);
             setPendingRatings(ratingsRes.pending_ratings || []);
 
-            // Sync session with fresh backend data (fixes stale display after promotion/rollover)
+            // Sync session with fresh backend data
             if (subjectsRes.study_year && subjectsRes.section) {
                 if (session.studyYear !== subjectsRes.study_year || session.section !== subjectsRes.section) {
                     const updatedSession = {
@@ -89,9 +199,7 @@ const StudentDashboardScreen = ({ navigation }) => {
             // Load timetable separately
             try {
                 const timetableRes = await getStudentTimetable(session.collegeId);
-
                 const dayIndex = new Date().getDay() - 1;
-
                 const slots = timetableRes?.slots || [];
                 const entries = timetableRes?.entries || [];
 
@@ -122,19 +230,24 @@ const StudentDashboardScreen = ({ navigation }) => {
         } finally {
             setLoading(false);
             setRefreshing(false);
-
-            // Fade in animation (Moved to finally to ensure visibility)
-            Animated.timing(fadeAnim, {
-                toValue: 1,
-                duration: 600,
-                useNativeDriver: true,
-            }).start();
         }
     };
 
     useFocusEffect(
         useCallback(() => {
             loadData();
+            Animated.parallel([
+                Animated.timing(fadeAnim, {
+                    toValue: 1,
+                    duration: 700,
+                    useNativeDriver: true,
+                }),
+                Animated.spring(slideAnim, {
+                    toValue: 0,
+                    friction: 8,
+                    useNativeDriver: true,
+                }),
+            ]).start();
         }, [])
     );
 
@@ -148,706 +261,587 @@ const StudentDashboardScreen = ({ navigation }) => {
         navigation.replace('PortalSelect');
     };
 
-    const getAttendanceColor = (percentage) => {
-        if (percentage >= 75) return colors.success;
-        if (percentage >= 60) return colors.warning;
-        return colors.error;
-    };
-
-    const getAttendanceGradient = (percentage) => {
-        if (percentage >= 75) return gradients.success.colors;
-        if (percentage >= 60) return gradients.warning.colors;
-        return gradients.error.colors;
-    };
+    const quickActions = [
+        { id: 'marks', iconName: 'chart-pie', title: 'Marks', subtitle: 'View scores', screen: 'Marks' },
+        { id: 'leave', iconName: 'file-signature', title: 'Apply Leave', subtitle: 'Request absence', screen: 'LeaveApply' },
+        { id: 'notices', iconName: 'bullhorn', title: 'Notices', subtitle: 'Latest updates', screen: 'Notifications' },
+        { id: 'timetable', iconName: 'calendar-alt', title: 'Timetable', subtitle: 'Weekly schedule', screen: 'StudentTimetable' },
+        { id: 'assignments', iconName: 'book', title: 'Tasks', subtitle: 'Assignments', screen: 'StudentAssignments' },
+    ];
 
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={colors.student} />
-                <Text style={styles.loadingText}>Loading your dashboard...</Text>
+                <ActivityIndicator size="large" color={C.steelBlue} />
             </View>
         );
     }
 
     return (
-        <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor={colors.background} />
+        <View style={styles.root}>
+            <StatusBar barStyle="light-content" backgroundColor={C.navyDeep} />
 
-            <ScrollView
-                style={styles.scrollView}
-                refreshControl={
-                    <RefreshControl
-                        refreshing={refreshing}
-                        onRefresh={onRefresh}
-                        tintColor={colors.student}
-                        colors={[colors.student]}
-                    />
-                }
-                showsVerticalScrollIndicator={false}
-            >
-                {/* Premium Header with Gradient Background */}
-                <View style={styles.headerGradient}>
-                    <View style={styles.header}>
-                        <View style={styles.headerContent}>
+            <SafeAreaView style={styles.container}>
+                {/* Top accent */}
+                <View style={styles.topAccent} />
+
+                {/* Header */}
+                <View style={styles.header}>
+                    <View style={styles.headerLeft}>
+                        <View>
                             <Text style={styles.greeting}>Welcome back,</Text>
-                            <Text style={styles.name}>{student?.name}</Text>
-                            <View style={styles.badge}>
-                                <Text style={styles.badgeText}>
-                                    {student?.studyYear} • Section {student?.section}
-                                </Text>
-                            </View>
+                            <Text style={styles.headerTitle}>{student?.name}</Text>
+                            <Text style={styles.headerSubtitle}>
+                                Year {student?.studyYear} • Section {student?.section}
+                            </Text>
                         </View>
-                        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                            <Text style={styles.logoutIcon}>⎋</Text>
-                        </TouchableOpacity>
                     </View>
+                    <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+                        <Ionicons name="power" size={16} color={C.whiteMuted} />
+                    </TouchableOpacity>
                 </View>
 
-                <Animated.View style={{ opacity: fadeAnim }}>
-                    {/* Premium Overall Stats Card */}
-                    <View style={styles.statsSection}>
-                        <GlassCard variant="medium" shadow="xl" style={styles.statsCard}>
-                            <View style={styles.statsHeader}>
-                                <Text style={styles.statsTitle}>Attendance Overview</Text>
-                                <View style={[styles.statusDot, {
-                                    backgroundColor: getAttendanceColor(summary?.overall_percentage || 0)
-                                }]} />
-                            </View>
-
-                            <View style={styles.statsRow}>
-                                <View style={styles.statItem}>
-                                    <View style={styles.statIconContainer}>
-                                        <Text style={styles.statIcon}>📚</Text>
-                                    </View>
-                                    <Text style={styles.statValue}>{summary?.total_classes || 0}</Text>
-                                    <Text style={styles.statLabel}>Total Classes</Text>
-                                </View>
-
-                                <View style={styles.statDivider} />
-
-                                <View style={styles.statItem}>
-                                    <View style={styles.statIconContainer}>
-                                        <Text style={styles.statIcon}>✓</Text>
-                                    </View>
-                                    <Text style={styles.statValue}>{summary?.attended_classes || 0}</Text>
-                                    <Text style={styles.statLabel}>Attended</Text>
-                                </View>
-
-                                <View style={styles.statDivider} />
-
-                                <View style={styles.statItem}>
-                                    <View style={[styles.percentageCircle, {
-                                        borderColor: getAttendanceColor(summary?.overall_percentage || 0)
-                                    }]}>
-                                        <Text style={[styles.percentageValue, {
-                                            color: getAttendanceColor(summary?.overall_percentage || 0)
-                                        }]}>
-                                            {summary?.overall_percentage || 0}%
-                                        </Text>
-                                    </View>
-                                    <Text style={styles.statLabel}>Overall</Text>
-                                </View>
-                            </View>
-                        </GlassCard>
-                    </View>
-
-                    {/* Today's Schedule Section */}
-                    <View style={styles.sectionContainer}>
-                        <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>Today's Schedule</Text>
-                            <TouchableOpacity onPress={() => navigation.navigate('StudentTimetable')}>
-                                <Text style={{ color: colors.primary, fontWeight: '600' }}>View Week</Text>
-                            </TouchableOpacity>
+                {/* Quick Stats Bar */}
+                <View style={styles.statsBar}>
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.statsBarContent}
+                    >
+                        <View style={styles.statItem}>
+                            <Text style={[styles.statValue, { color: getHeaderColor(summary?.overall_percentage || 0) }]}>
+                                {summary?.overall_percentage || 0}%
+                            </Text>
+                            <Text style={styles.statLabel}>Overall Attendance</Text>
                         </View>
+                        <View style={styles.statDivider} />
+                        
+                        <View style={styles.statItem}>
+                            <Text style={styles.statValue}>{summary?.attended_classes || 0} / {summary?.total_classes || 0}</Text>
+                            <Text style={styles.statLabel}>Classes Attended</Text>
+                        </View>
+                        <View style={styles.statDivider} />
+                        
+                        <View style={styles.statItem}>
+                            <Text style={styles.statValue}>{subjects.length}</Text>
+                            <Text style={styles.statLabel}>Enrolled Subjects</Text>
+                        </View>
+                    </ScrollView>
+                </View>
 
-                        {todayClasses.length > 0 ? (
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalScroll}>
-                                {todayClasses.map((cls, index) => (
-                                    <View key={index} style={styles.todayClassCard}>
-                                        <View style={styles.todayClassTime}>
-                                            <Text style={styles.timeText}>{cls.time}</Text>
-                                            <View style={styles.timeLine} />
+                <Animated.ScrollView
+                    style={[styles.scrollView, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}
+                    contentContainerStyle={styles.scrollContent}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={refreshing}
+                            onRefresh={onRefresh}
+                            tintColor={C.steelBlue}
+                            colors={[C.steelBlue]}
+                        />
+                    }
+                    showsVerticalScrollIndicator={false}
+                >
+                    {/* Attention Needed (Pending Ratings) */}
+                    {pendingRatings.length > 0 && (
+                        <View style={styles.section}>
+                            <SectionLabel text="Attention Needed" />
+                            {pendingRatings.map((rating, index) => (
+                                <TouchableOpacity
+                                    key={index}
+                                    activeOpacity={0.8}
+                                    onPress={() => navigation.navigate('FacultyRating', {
+                                        classId: rating.class_id,
+                                        subjectName: rating.subject_name,
+                                        teacherName: rating.teacher_name,
+                                        teacherId: rating.teacher_id
+                                    })}
+                                >
+                                    <View style={styles.alertCard}>
+                                        <View style={[styles.alertIcon, { backgroundColor: 'rgba(212, 160, 84, 0.12)' }]}>
+                                            <FontAwesome5 name="star-half-alt" size={14} color={C.amber} />
                                         </View>
-                                        <View style={styles.todayClassInfo}>
-                                            <Text style={styles.todaySubject} numberOfLines={1}>{cls.subject}</Text>
-                                            <Text style={styles.todayTeacher} numberOfLines={1}>{cls.teacher}</Text>
-                                            <View style={styles.roomContainer}>
-                                                <Text style={styles.roomText}>Room: {cls.room || 'N/A'}</Text>
-                                                <Text style={styles.slotType}>{cls.type === 'theory' ? 'Theory' : 'Lab'}</Text>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={[styles.alertTitle, { color: C.amber }]}>Pending Feedback</Text>
+                                            <Text style={styles.alertDesc}>Rate {rating.teacher_name} for {rating.subject_name}</Text>
+                                        </View>
+                                        <Ionicons name="arrow-forward" size={14} color={C.whiteSubtle} />
+                                    </View>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    )}
+
+                    {/* Today's Schedule */}
+                    <View style={styles.section}>
+                        <SectionLabel text="Today's Schedule" />
+                        {todayClasses.length > 0 ? (
+                            todayClasses.map((cls, index) => (
+                                <View key={index} style={[styles.scheduleCard, index === todayClasses.length - 1 && { marginBottom: 0 }]}>
+                                    <View style={styles.scheduleTimeBox}>
+                                        <Text style={styles.scheduleTimeText}>{cls.time.split(' - ')[0]}</Text>
+                                        <Text style={styles.scheduleTimeTextSub}>to {cls.time.split(' - ')[1]}</Text>
+                                    </View>
+                                    <View style={styles.scheduleDivider} />
+                                    <View style={styles.scheduleInfo}>
+                                        <Text style={styles.scheduleSubject} numberOfLines={1}>{cls.subject}</Text>
+                                        <Text style={styles.scheduleTeacher} numberOfLines={1}>{cls.teacher}</Text>
+                                        <View style={styles.scheduleFooter}>
+                                            <Text style={styles.scheduleMeta}>Room: {cls.room || 'N/A'}</Text>
+                                            <View style={styles.typeBadge}>
+                                                <Text style={styles.typeBadgeText}>{cls.type === 'theory' ? 'Theory' : 'Lab'}</Text>
                                             </View>
                                         </View>
                                     </View>
-                                ))}
-                            </ScrollView>
+                                </View>
+                            ))
                         ) : (
-                            <View style={styles.emptySchedule}>
-                                <Text style={styles.emptyScheduleText}>No classes scheduled for today 😴</Text>
+                            <View style={styles.emptyCard}>
+                                <FontAwesome5 name="bed" size={20} color={C.whiteSubtle} style={{ marginBottom: 8 }} />
+                                <Text style={styles.emptyText}>No classes scheduled for today.</Text>
                             </View>
                         )}
                     </View>
 
-                    {/* Pending Ratings Section */}
-                    {pendingRatings.length > 0 && (
-                        <View style={styles.sectionContainer}>
-                            <View style={styles.sectionHeader}>
-                                <Text style={styles.sectionTitle}>Pending Ratings</Text>
-                            </View>
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalScroll}>
-                                {pendingRatings.map(rating => (
-                                    <TouchableOpacity
-                                        key={rating.class_id}
-                                        style={styles.ratingCard}
-                                        onPress={() => navigation.navigate('FacultyRating', {
-                                            classId: rating.class_id,
-                                            subjectName: rating.subject_name,
-                                            teacherName: rating.teacher_name,
-                                            teacherId: rating.teacher_id
-                                        })}
-                                    >
-                                        <View style={styles.ratingIconBox}>
-                                            <Text style={styles.ratingIcon}>⭐</Text>
+                    {/* Control Center */}
+                    <View style={styles.section}>
+                        <SectionLabel text="Control Center" />
+                        <View style={styles.gridContainer}>
+                            {quickActions.map((item) => (
+                                <TouchableOpacity
+                                    key={item.id}
+                                    style={styles.gridItem}
+                                    onPress={() => navigation.navigate(item.screen)}
+                                    activeOpacity={0.7}
+                                >
+                                    <View style={styles.menuCard}>
+                                        <View style={styles.menuIconBox}>
+                                            <FontAwesome5 name={item.iconName} size={16} color={C.whiteMuted} />
                                         </View>
-                                        <Text numberOfLines={1} style={styles.ratingSubject}>{rating.subject_name}</Text>
-                                        <Text numberOfLines={1} style={styles.ratingTeacher}>{rating.teacher_name}</Text>
-                                        <Text style={styles.ratingDate}>{new Date(rating.date).toLocaleDateString()}</Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </ScrollView>
-                        </View>
-                    )}
-
-                    {/* Premium Quick Actions Grid */}
-                    <View style={styles.actionsSection}>
-                        <Text style={styles.sectionTitle}>Quick Actions</Text>
-                        <View style={styles.quickActions}>
-                            <TouchableOpacity
-                                style={[styles.actionCard, { backgroundColor: colors.studentLight }]}
-                                onPress={() => navigation.navigate('Marks')}
-                                activeOpacity={0.7}
-                            >
-                                <View style={[styles.actionIconBox, { backgroundColor: colors.student }]}>
-                                    <Text style={styles.actionIcon}>📊</Text>
-                                </View>
-                                <Text style={styles.actionText}>View Marks</Text>
-                                <Text style={styles.actionSubtext}>Check scores</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.actionCard, { backgroundColor: colors.teacherLight }]}
-                                onPress={() => navigation.navigate('LeaveApply')}
-                                activeOpacity={0.7}
-                            >
-                                <View style={[styles.actionIconBox, { backgroundColor: colors.teacher }]}>
-                                    <Text style={styles.actionIcon}>📝</Text>
-                                </View>
-                                <Text style={styles.actionText}>Apply Leave</Text>
-                                <Text style={styles.actionSubtext}>Request absence</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.actionCard, { backgroundColor: colors.adminLight }]}
-                                onPress={() => navigation.navigate('Notifications')}
-                                activeOpacity={0.7}
-                            >
-                                <View style={[styles.actionIconBox, { backgroundColor: colors.admin }]}>
-                                    <Text style={styles.actionIcon}>🔔</Text>
-                                </View>
-                                <Text style={styles.actionText}>Notices</Text>
-                                <Text style={styles.actionSubtext}>View updates</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.actionCard, { backgroundColor: 'rgba(99, 102, 241, 0.1)' }]}
-                                onPress={() => navigation.navigate('StudentTimetable')}
-                                activeOpacity={0.7}
-                            >
-                                <View style={[styles.actionIconBox, { backgroundColor: '#6366F1' }]}>
-                                    <Text style={styles.actionIcon}>📅</Text>
-                                </View>
-                                <Text style={styles.actionText}>Timetable</Text>
-                                <Text style={styles.actionSubtext}>Class schedule</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={[styles.actionCard, { backgroundColor: 'rgba(245, 158, 11, 0.1)' }]}
-                                onPress={() => navigation.navigate('StudentAssignments')}
-                                activeOpacity={0.7}
-                            >
-                                <View style={[styles.actionIconBox, { backgroundColor: '#F59E0B' }]}>
-                                    <Text style={styles.actionIcon}>📚</Text>
-                                </View>
-                                <Text style={styles.actionText}>Assignments</Text>
-                                <Text style={styles.actionSubtext}>View tasks</Text>
-                            </TouchableOpacity>
+                                        <Text style={styles.menuTitle}>{item.title}</Text>
+                                        <Text style={styles.menuSubtitle}>{item.subtitle}</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            ))}
                         </View>
                     </View>
 
-                    {/* Premium Subjects Section */}
-                    <View style={styles.subjectsSection}>
-                        <View style={styles.sectionHeader}>
-                            <Text style={styles.sectionTitle}>Your Subjects</Text>
-                            <View style={styles.countBadge}>
-                                <Text style={styles.countText}>{subjects.length}</Text>
-                            </View>
-                        </View>
-
-                        {subjects?.map((subject, index) => (
-                            <TouchableOpacity
+                    {/* New Animated Subject Overview */}
+                    <View style={styles.section}>
+                        <SectionLabel text="Subject Overview" />
+                        {subjects.map((subject, index) => (
+                            <AnimatedSubjectCard 
                                 key={subject.subject_id}
-                                style={styles.subjectCard}
-                                onPress={() =>
-                                    navigation.navigate('SubjectDetail', {
-                                        subjectId: subject.subject_id,
-                                        subjectName: subject.subject_name,
-                                        collegeId: student.collegeId,
-                                    })
-                                }
-                                activeOpacity={0.8}
-                            >
-                                <View style={styles.subjectGradient}>
-                                    <View style={styles.subjectHeader}>
-                                        <View style={styles.subjectInfo}>
-                                            <Text style={styles.subjectName}>{subject.subject_name}</Text>
-                                            <Text style={styles.subjectCode}>{subject.subject_code}</Text>
-                                            <View style={styles.subjectMeta}>
-                                                <View style={styles.metaItem}>
-                                                    <Text style={styles.metaIcon}>📚</Text>
-                                                    <Text style={styles.metaText}>{subject.assignments_count}</Text>
-                                                </View>
-                                                <View style={styles.metaItem}>
-                                                    <Text style={styles.metaIcon}>📄</Text>
-                                                    <Text style={styles.metaText}>{subject.materials_count}</Text>
-                                                </View>
-                                            </View>
-                                        </View>
-
-                                        <View style={styles.attendanceSection}>
-                                            <View style={[styles.attendanceRing, {
-                                                borderColor: getAttendanceColor(subject.percentage)
-                                            }]}>
-                                                <Text style={[styles.attendancePercent, {
-                                                    color: getAttendanceColor(subject.percentage)
-                                                }]}>
-                                                    {subject.percentage}%
-                                                </Text>
-                                            </View>
-                                            <Text style={styles.attendanceLabel}>
-                                                {subject.attended_classes}/{subject.total_classes} classes
-                                            </Text>
-                                        </View>
-                                    </View>
-
-                                    {/* Progress Bar */}
-                                    <View style={styles.progressBarContainer}>
-                                        <View style={styles.progressBarBackground}>
-                                            <View
-                                                style={[styles.progressBarFill, {
-                                                    width: `${subject.percentage}%`,
-                                                    backgroundColor: getAttendanceColor(subject.percentage)
-                                                }]}
-                                            />
-                                        </View>
-                                    </View>
-                                </View>
-                            </TouchableOpacity>
+                                subject={subject}
+                                index={index}
+                                navigation={navigation}
+                                student={student}
+                            />
                         ))}
                     </View>
 
-                    <View style={styles.footer} />
-                </Animated.View>
-            </ScrollView>
-        </SafeAreaView>
+                    <View style={{ height: 80 }} />
+                </Animated.ScrollView>
+            </SafeAreaView>
+        </View>
     );
 };
 
+// ─── Shared Sub-components ───
+
+const SectionLabel = ({ text }) => (
+    <View style={styles.sectionLabel}>
+        <View style={styles.sectionLabelLine} />
+        <Text style={styles.sectionLabelText}>{text.toUpperCase()}</Text>
+        <View style={styles.sectionLabelLine} />
+    </View>
+);
+
+// ─── Styles ───
 const styles = StyleSheet.create({
+    root: {
+        flex: 1,
+        backgroundColor: C.navyDeep,
+    },
     container: {
         flex: 1,
-        backgroundColor: colors.background,
     },
     loadingContainer: {
         flex: 1,
+        backgroundColor: C.navyDeep,
         justifyContent: 'center',
         alignItems: 'center',
-        backgroundColor: colors.background,
     },
-    loadingText: {
-        ...typography.bodySmall,
-        marginTop: spacing.md,
-        color: colors.textSecondary,
+
+    // Top accent
+    topAccent: {
+        height: 2.5,
+        backgroundColor: C.steelBlue,
+        opacity: 0.6,
     },
-    scrollView: {
-        flex: 1,
-    },
-    headerGradient: {
-        backgroundColor: colors.backgroundLight,
-        borderBottomLeftRadius: borderRadius.xxl,
-        borderBottomRightRadius: borderRadius.xxl,
-        ...shadows.lg,
-    },
+
+    // Header
     header: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        padding: spacing.xl,
-        paddingTop: spacing.xxl,
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: C.navyBorder,
+        backgroundColor: 'rgba(6, 14, 26, 0.92)',
     },
-    headerContent: {
-        flex: 1,
+    headerLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
     },
     greeting: {
-        ...typography.bodySmall,
-        color: colors.textSecondary,
-        marginBottom: 4,
+        color: C.whiteSubtle,
+        fontSize: 12,
+        fontWeight: '400',
+        letterSpacing: 0.3,
     },
-    name: {
-        ...typography.h1,
-        marginBottom: spacing.sm,
+    headerTitle: {
+        color: C.white,
+        fontSize: 22,
+        fontWeight: '700',
+        letterSpacing: -0.3,
+        marginTop: 2,
     },
-    badge: {
-        backgroundColor: colors.studentLight,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.xs,
-        borderRadius: borderRadius.full,
-        alignSelf: 'flex-start',
+    headerSubtitle: {
+        color: C.steelLight,
+        fontSize: 11,
+        fontWeight: '600',
+        marginTop: 4,
+        letterSpacing: 0.5,
+    },
+    logoutBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: C.navyCard,
         borderWidth: 1,
-        borderColor: colors.student,
-    },
-    badgeText: {
-        ...typography.captionBold,
-        color: colors.student,
-    },
-    logoutButton: {
-        width: 44,
-        height: 44,
-        backgroundColor: colors.surface,
-        borderRadius: borderRadius.md,
+        borderColor: C.navyBorder,
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
     },
-    logoutIcon: {
-        fontSize: 20,
+
+    // Stats Bar
+    statsBar: {
+        borderBottomWidth: 1,
+        borderBottomColor: C.navyBorder,
+        backgroundColor: C.navyPrimary,
     },
-    statsSection: {
-        paddingHorizontal: spacing.md,
-        marginTop: -10, // Moved down (was -40)
-        marginBottom: spacing.xl,
-    },
-    statsCard: {
-        padding: spacing.sm, // Very compact padding
-        paddingVertical: spacing.md,
-    },
-    statsHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: spacing.sm,
-        paddingHorizontal: spacing.sm,
-    },
-    statsTitle: {
-        ...typography.bodyBold, // Smaller title
-        fontSize: 14,
-    },
-    statusDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-    },
-    statsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-around', // Distribute evenly
+    statsBarContent: {
+        paddingHorizontal: 16,
+        paddingVertical: 14,
     },
     statItem: {
         alignItems: 'center',
-    },
-    statIconContainer: {
-        width: 32, // Tiny icon box
-        height: 32,
-        backgroundColor: colors.surface,
-        borderRadius: borderRadius.md,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 2,
-    },
-    statIcon: {
-        fontSize: 16,
+        paddingHorizontal: 14,
     },
     statValue: {
-        ...typography.h4,
-        fontSize: 16,
-        marginBottom: 0,
+        color: C.white,
+        fontSize: 20,
+        fontWeight: '700',
     },
     statLabel: {
-        ...typography.caption,
-        color: colors.textMuted,
-        fontSize: 9,
+        color: C.whiteSubtle,
+        fontSize: 10,
+        marginTop: 2,
+        letterSpacing: 0.3,
     },
     statDivider: {
         width: 1,
-        height: 30, // Tiny divider
-        backgroundColor: colors.glassBorder,
-        marginHorizontal: spacing.xs,
+        height: 28,
+        backgroundColor: C.navyBorder,
     },
-    percentageCircle: {
-        width: 40, // Tiny circle
-        height: 40,
-        borderRadius: 20,
-        borderWidth: 3,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: colors.backgroundLight,
-    },
-    percentageValue: {
-        fontSize: 10,
-        fontWeight: 'bold',
-    },
-    actionsSection: {
-        paddingHorizontal: spacing.lg,
-        marginBottom: spacing.xl,
-    },
-    sectionTitle: {
-        ...typography.h3,
-        marginBottom: spacing.md,
-    },
-    quickActions: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: spacing.md,
-    },
-    actionCard: {
-        width: '47%',
-        aspectRatio: 1.2,
-        borderRadius: borderRadius.xl,
-        padding: spacing.lg,
-        justifyContent: 'space-between',
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-        ...shadows.md,
-    },
-    actionIconBox: {
-        width: 52,
-        height: 52,
-        borderRadius: borderRadius.md,
-        justifyContent: 'center',
-        alignItems: 'center',
-        ...shadows.sm,
-    },
-    actionIcon: {
-        fontSize: 26,
-    },
-    actionText: {
-        ...typography.bodyMedium,
-        color: colors.text,
-        marginTop: spacing.xs,
-    },
-    actionSubtext: {
-        ...typography.caption,
-        color: colors.textSecondary,
-    },
-    subjectsSection: {
-        paddingHorizontal: spacing.lg,
-        marginBottom: spacing.xl,
-    },
-    sectionHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: spacing.md,
-    },
-    countBadge: {
-        backgroundColor: colors.surface,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.xs,
-        borderRadius: borderRadius.full,
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-    },
-    countText: {
-        ...typography.captionBold,
-        color: colors.student,
-    },
-    subjectCard: {
-        marginBottom: spacing.md,
-        borderRadius: borderRadius.xl,
-        overflow: 'hidden',
-        ...shadows.md,
-    },
-    subjectGradient: {
-        backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-        padding: spacing.lg,
-    },
-    subjectHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-    },
-    subjectInfo: {
+
+    // Scroll
+    scrollView: {
         flex: 1,
-        marginRight: spacing.md,
     },
-    subjectName: {
-        ...typography.h4,
-        marginBottom: 4,
+    scrollContent: {
+        paddingTop: 8,
     },
-    subjectCode: {
-        ...typography.caption,
-        color: colors.student,
-        marginBottom: spacing.sm,
+
+    // Section
+    section: {
+        paddingHorizontal: 20,
+        marginBottom: 8,
     },
-    subjectMeta: {
-        flexDirection: 'row',
-        gap: spacing.md,
-    },
-    metaItem: {
+    sectionLabel: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
+        marginTop: 16,
+        marginBottom: 14,
     },
-    metaIcon: {
+    sectionLabelLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: C.navyBorder,
+    },
+    sectionLabelText: {
+        fontSize: 9,
+        color: C.whiteSubtle,
+        fontWeight: '600',
+        letterSpacing: 3,
+        marginHorizontal: 14,
+    },
+
+    // Alert Cards (Pending Ratings)
+    alertCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        padding: 14,
+        marginBottom: 8,
+    },
+    alertIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+    alertTitle: {
+        fontWeight: '700',
         fontSize: 14,
     },
-    metaText: {
-        ...typography.caption,
-        color: colors.textSecondary,
+    alertDesc: {
+        color: C.whiteSubtle,
+        fontSize: 11,
+        marginTop: 2,
     },
-    attendanceSection: {
-        alignItems: 'center',
-    },
-    attendanceRing: {
-        width: 72,
-        height: 72,
-        borderRadius: 36,
-        borderWidth: 4,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: colors.backgroundLight,
-        marginBottom: spacing.xs,
-    },
-    attendancePercent: {
-        ...typography.h3,
-        fontWeight: '800',
-    },
-    attendanceLabel: {
-        ...typography.caption,
-        color: colors.textMuted,
-        textAlign: 'center',
-    },
-    progressBarContainer: {
-        marginTop: spacing.md,
-    },
-    progressBarBackground: {
-        height: 6,
-        backgroundColor: colors.surface,
-        borderRadius: 3,
+
+    // Today's Schedule Cards
+    scheduleCard: {
+        flexDirection: 'row',
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        marginBottom: 8,
         overflow: 'hidden',
     },
-    progressBarFill: {
-        height: '100%',
-        borderRadius: 3,
-    },
-    footer: {
-        height: 100,
-    },
-    sectionContainer: {
-        marginBottom: spacing.xl,
-    },
-    horizontalScroll: {
-        paddingHorizontal: spacing.lg,
-        paddingBottom: spacing.sm
-    },
-    ratingCard: {
-        width: 140,
-        backgroundColor: colors.card,
-        borderRadius: borderRadius.lg,
-        padding: spacing.md,
-        marginRight: spacing.md,
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-        ...shadows.sm,
-    },
-    ratingIconBox: {
-        width: 36, height: 36, borderRadius: 18,
-        backgroundColor: colors.warning + '20',
-        justifyContent: 'center', alignItems: 'center', marginBottom: spacing.sm
-    },
-    ratingIcon: { fontSize: 18 },
-    ratingTeacher: { ...typography.caption, color: colors.textMuted },
-    ratingSubject: { ...typography.bodyBold, color: colors.text, marginBottom: 2 },
-    ratingDate: { ...typography.caption, color: colors.textSecondary, marginTop: 4 },
-
-    todayClassCard: {
-        width: 220,
-        backgroundColor: colors.card,
-        borderRadius: borderRadius.lg,
-        padding: spacing.md,
-        marginRight: spacing.md,
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-        flexDirection: 'row',
-        ...shadows.sm,
-    },
-    todayClassTime: {
-        alignItems: 'center',
-        paddingRight: spacing.md,
-        borderRightWidth: 1,
-        borderRightColor: colors.glassBorder,
-        marginRight: spacing.md,
+    scheduleTimeBox: {
+        width: 80,
+        backgroundColor: C.navyLighter,
         justifyContent: 'center',
-        width: 70
+        alignItems: 'center',
+        paddingVertical: 12,
     },
-    timeText: {
-        ...typography.captionBold,
-        color: colors.primary,
-        textAlign: 'center'
+    scheduleTimeText: {
+        color: C.white,
+        fontSize: 13,
+        fontWeight: '700',
     },
-    todayClassInfo: {
+    scheduleTimeTextSub: {
+        color: C.whiteSubtle,
+        fontSize: 9,
+        marginTop: 2,
+    },
+    scheduleDivider: {
+        width: 1,
+        backgroundColor: C.navyBorder,
+    },
+    scheduleInfo: {
+        flex: 1,
+        padding: 12,
+        justifyContent: 'center',
+    },
+    scheduleSubject: {
+        color: C.white,
+        fontWeight: '700',
+        fontSize: 14,
+        marginBottom: 2,
+    },
+    scheduleTeacher: {
+        color: C.whiteMuted,
+        fontSize: 11,
+        marginBottom: 8,
+    },
+    scheduleFooter: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    scheduleMeta: {
+        color: C.whiteSubtle,
+        fontSize: 10,
+    },
+    typeBadge: {
+        backgroundColor: 'rgba(61, 106, 158, 0.15)',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 4,
+    },
+    typeBadgeText: {
+        color: C.steelLight,
+        fontSize: 9,
+        fontWeight: '700',
+        textTransform: 'uppercase',
+    },
+
+    // Empty State
+    emptyCard: {
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        padding: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderStyle: 'dashed',
+    },
+    emptyText: {
+        color: C.whiteSubtle,
+        fontSize: 12,
+        fontStyle: 'italic',
+    },
+
+    // Control Center Grid
+    gridContainer: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    gridItem: {
+        width: (width - 40 - 20) / 3,
+    },
+    menuCard: {
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        padding: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: 105,
+    },
+    menuIconBox: {
+        width: 38,
+        height: 38,
+        borderRadius: 10,
+        backgroundColor: C.navyLighter,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 10,
+    },
+    menuTitle: {
+        color: C.white,
+        fontWeight: '600',
+        fontSize: 12,
+        textAlign: 'center',
+    },
+    menuSubtitle: {
+        color: C.whiteSubtle,
+        fontSize: 9,
+        textAlign: 'center',
+        marginTop: 2,
+        letterSpacing: 0.2,
+    },
+
+    // ─── Stylized Subject Card CSS (Matching Screenshot) ───
+    cardContainer: {
+        backgroundColor: C.navyCard,
+        borderRadius: 16,
+        marginBottom: 12,
+        overflow: 'hidden', // Crucial to keep the animated fill inside the rounded borders
+        position: 'relative',
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+    },
+    cardBgFill: {
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        left: 0,
+        // width and color handled dynamically
+    },
+    leftGlowLine: {
+        position: 'absolute',
+        left: 0,
+        top: 16,
+        bottom: 16,
+        width: 4,
+        borderTopRightRadius: 4,
+        borderBottomRightRadius: 4,
+        zIndex: 5, // Above everything
+        // Glow effect
+        shadowOffset: { width: 2, height: 0 },
+        shadowOpacity: 0.8,
+        shadowRadius: 6,
+        elevation: 5,
+    },
+    cardContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 16,
+        zIndex: 2, // Keeps text above the animated background
+    },
+    circularBadge: {
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        borderWidth: 3,
+        backgroundColor: C.navyDeep, // Deep inner contrast
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 16,
+    },
+    badgeCodeText: {
+        color: C.white,
+        fontSize: 10,
+        fontWeight: '800',
+        marginBottom: 2,
+    },
+    badgePercentText: {
+        fontSize: 12,
+        fontWeight: '900',
+    },
+    infoContainer: {
         flex: 1,
         justifyContent: 'center',
     },
-    todaySubject: {
-        ...typography.bodyBold,
-        color: colors.text,
-        marginBottom: 2,
+    subjectNameText: {
+        color: C.white,
+        fontSize: 16,
+        fontWeight: 'bold',
+        marginBottom: 6,
     },
-    todayTeacher: {
-        ...typography.caption,
-        color: colors.textSecondary,
-        marginBottom: 4,
-    },
-    roomContainer: {
+    metaRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
     },
-    roomText: {
-        fontSize: 10,
-        color: colors.textMuted,
-        backgroundColor: colors.surface,
-        paddingHorizontal: 4,
-        paddingVertical: 2,
-        borderRadius: 4
+    metaClassesText: {
+        color: C.whiteSubtle,
+        fontSize: 11,
+        fontWeight: '600',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
     },
-    slotType: {
-        fontSize: 10,
-        color: colors.student,
-        fontWeight: 'bold',
+    metaDot: {
+        color: C.steelBlue,
+        fontSize: 12,
+        marginHorizontal: 6,
     },
-    emptySchedule: {
-        padding: spacing.lg,
-        alignItems: 'center',
-        backgroundColor: colors.card,
-        borderRadius: borderRadius.lg,
-        borderWidth: 1,
-        borderColor: colors.glassBorder,
-        borderStyle: 'dashed'
+    statusPill: {
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 6,
     },
-    emptyScheduleText: {
-        color: colors.textSecondary,
-        fontStyle: 'italic'
+    statusPillText: {
+        fontSize: 9,
+        fontWeight: '900',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
     },
 });
 

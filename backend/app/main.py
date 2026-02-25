@@ -19,6 +19,29 @@ ensure_directories()
 
 
 
+def _run_migrations():
+    """
+    Auto-migrate: add missing columns to existing tables.
+    Safe to run repeatedly — checks if column exists before adding.
+    Add new migrations here as (table, column, type) tuples.
+    """
+    from app.database import engine
+    from sqlalchemy import inspect, text
+    
+    MIGRATIONS = [
+        ("students", "face_embedding", "TEXT"),
+    ]
+    
+    inspector = inspect(engine)
+    
+    with engine.connect() as conn:
+        for table, column, col_type in MIGRATIONS:
+            existing_cols = [c['name'] for c in inspector.get_columns(table)]
+            if column not in existing_cols:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}"))
+                conn.commit()
+                print(f"  [MIGRATED] Added {table}.{column} ({col_type})")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -32,6 +55,20 @@ async def lifespan(app: FastAPI):
 
         print(f"[WARNING] Database table creation warning: {e}")
 
+    # Auto-migrate: add new columns to existing tables
+    try:
+        _run_migrations()
+        print("[OK] Schema migrations verified")
+    except Exception as e:
+        print(f"[WARNING] Migration warning: {e}")
+
+    # Cleanup leftover temp files from previous sessions
+    try:
+        from app.utils.face_lib import clear_all_caches
+        clear_all_caches(settings.DB_PATH)
+        print("[OK] Startup cleanup completed")
+    except Exception as e:
+        print(f"[WARNING] Startup cleanup warning: {e}")
 
     await db.connect()
 

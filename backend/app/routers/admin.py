@@ -270,14 +270,44 @@ async def export_attendance(
     )
 
 
+# ---------- Faculty Rating Auto-Cleanup ----------
+RATING_RETENTION_DAYS = 120  # ~4 months / 1 semester
+
+def _purge_old_ratings(db: Session):
+    """Delete faculty ratings older than 4 months so only current-semester
+    ratings influence the displayed stats. Runs automatically when
+    ratings are fetched — safe to call repeatedly."""
+    from datetime import timedelta
+    cutoff = datetime.utcnow() - timedelta(days=RATING_RETENTION_DAYS)
+    deleted = db.query(FacultyRating).filter(
+        FacultyRating.created_at < cutoff
+    ).delete(synchronize_session=False)
+    if deleted:
+        db.commit()
+    return deleted
+
 
 @router.get("/faculty-ratings")
 async def get_faculty_ratings(
+    branch_id: int = None,
+    study_year: str = None,
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Get all faculty ratings."""
-    ratings = db.query(FacultyRating).order_by(FacultyRating.created_at.desc()).all()
+    """Get all faculty ratings, optionally filtered by branch and/or year."""
+    _purge_old_ratings(db)  # Auto-cleanup: remove ratings older than 4 months
+
+    query = db.query(FacultyRating)
+
+    # Filter by branch/year through the student relationship
+    if branch_id or study_year:
+        query = query.join(Student, FacultyRating.student_id == Student.id)
+        if branch_id:
+            query = query.filter(Student.branch_id == branch_id)
+        if study_year:
+            query = query.filter(Student.study_year == study_year)
+
+    ratings = query.order_by(FacultyRating.created_at.desc()).all()
     
     return {
         "status": "success",
@@ -299,14 +329,27 @@ async def get_faculty_ratings(
 
 @router.get("/faculty-ratings/stats")
 async def get_faculty_ratings_stats(
+    branch_id: int = None,
+    study_year: str = None,
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Get aggregate statistics for all faculty ratings."""
+    """Get aggregate statistics for faculty ratings, optionally filtered by branch and/or year."""
     from collections import defaultdict
     from app.models.schemas import Subject
 
-    ratings = db.query(FacultyRating).all()
+    _purge_old_ratings(db)  # Auto-cleanup: remove ratings older than 4 months
+
+    query = db.query(FacultyRating)
+
+    if branch_id or study_year:
+        query = query.join(Student, FacultyRating.student_id == Student.id)
+        if branch_id:
+            query = query.filter(Student.branch_id == branch_id)
+        if study_year:
+            query = query.filter(Student.study_year == study_year)
+
+    ratings = query.all()
 
     if not ratings:
         return {
@@ -321,7 +364,7 @@ async def get_faculty_ratings_stats(
     total_score = sum(r.rating for r in ratings)
     average_rating = round(total_score / total_ratings, 2) if total_ratings > 0 else 0
 
-    # Rating distribution (1-5)
+    # Rating distribution (1-10)
     distribution = defaultdict(int)
     for r in ratings:
         distribution[r.rating] += 1
@@ -877,9 +920,9 @@ async def export_debarred_report(
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Export debarred students report as Excel file."""
+    """Export debarred students report as a comprehensive Excel file."""
     from openpyxl import Workbook
-    from openpyxl.styles import Font, Alignment, PatternFill
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
     from pathlib import Path
     
     # Get report data
@@ -890,59 +933,130 @@ async def export_debarred_report(
     students = report_response["students"]
     
     if not students:
-        raise HTTPException(status_code=404, detail="No debarred students found")
+        raise HTTPException(status_code=404, detail="No debarred students found for the selected filters")
     
     wb = Workbook()
     
-    # Sheet 1: Student Summary
+    # Styles
+    header_font = Font(bold=True, color="FFFFFF", size=11)
+    header_fill = PatternFill(start_color="C0392B", end_color="C0392B", fill_type="solid")
+    blue_fill = PatternFill(start_color="2980B9", end_color="2980B9", fill_type="solid")
+    green_fill = PatternFill(start_color="27AE60", end_color="27AE60", fill_type="solid")
+    center_align = Alignment(horizontal="center", vertical="center")
+    left_align = Alignment(horizontal="left", vertical="center")
+    thin_border = Border(
+        left=Side(style='thin'), right=Side(style='thin'),
+        top=Side(style='thin'), bottom=Side(style='thin')
+    )
+    red_font = Font(color="C0392B", bold=True)
+    orange_font = Font(color="E67E22", bold=True)
+    
+    # ─── Sheet 1: Student Summary ───
     ws1 = wb.active
     ws1.title = "Debarred Students"
     
-    headers = ["College ID", "Name", "Branch", "Year", "Section", "Overall %", "Attended", "Total Classes", "Phone", "Father Phone"]
-    ws1.append(headers)
-   
-    for cell in ws1[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill(start_color="FF0000", end_color="FF0000", fill_type="solid")
-        cell.alignment = Alignment(horizontal="center")
+    # Title row
+    ws1.merge_cells('A1:J1')
+    title_cell = ws1['A1']
+    title_cell.value = f"DEBARRED STUDENTS REPORT — {start_date} to {end_date} (Below {threshold}%)"
+    title_cell.font = Font(bold=True, size=14, color="C0392B")
+    title_cell.alignment = center_align
+    ws1.row_dimensions[1].height = 30
     
+    # Info row
+    ws1.merge_cells('A2:J2')
+    filter_parts = []
+    if branch_id:
+        br = db.query(Branch).filter(Branch.id == branch_id).first()
+        filter_parts.append(f"Branch: {br.name if br else branch_id}")
+    if study_year:
+        filter_parts.append(f"Year: {study_year}")
+    if section:
+        filter_parts.append(f"Section: {section}")
+    filter_text = " | ".join(filter_parts) if filter_parts else "All Branches, All Years, All Sections"
+    ws1['A2'].value = f"Filters: {filter_text}  |  Total Debarred: {len(students)}"
+    ws1['A2'].font = Font(italic=True, size=10, color="666666")
+    ws1['A2'].alignment = center_align
+    
+    # Headers
+    headers = ["S.No", "College ID", "Name", "Branch", "Year", "Section",
+               "Overall %", "Attended", "Total Classes", "Phone", "Father Phone"]
+    for col_idx, header in enumerate(headers, 1):
+        cell = ws1.cell(row=3, column=col_idx, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = center_align
+        cell.border = thin_border
+    
+    # Data rows
+    for row_idx, student in enumerate(students, 4):
+        ws1.cell(row=row_idx, column=1, value=row_idx - 3).alignment = center_align
+        ws1.cell(row=row_idx, column=2, value=student["college_id"]).alignment = left_align
+        ws1.cell(row=row_idx, column=3, value=student["name"]).alignment = left_align
+        ws1.cell(row=row_idx, column=4, value=student["branch_code"]).alignment = center_align
+        ws1.cell(row=row_idx, column=5, value=student["study_year"]).alignment = center_align
+        ws1.cell(row=row_idx, column=6, value=student["section"]).alignment = center_align
+        
+        att_cell = ws1.cell(row=row_idx, column=7, value=student["overall_attendance"])
+        att_cell.alignment = center_align
+        att_cell.font = red_font if student["overall_attendance"] < 60 else orange_font
+        
+        ws1.cell(row=row_idx, column=8, value=student["attended_classes"]).alignment = center_align
+        ws1.cell(row=row_idx, column=9, value=student["total_classes"]).alignment = center_align
+        ws1.cell(row=row_idx, column=10, value=student.get("phone", "")).alignment = left_align
+        ws1.cell(row=row_idx, column=11, value=student.get("father_phone", "")).alignment = left_align
+        
+        for col in range(1, 12):
+            ws1.cell(row=row_idx, column=col).border = thin_border
+    
+    # ─── Sheet 2: Subject-wise Breakdown ───
+    ws2 = wb.create_sheet("Subject-wise Breakdown")
+    
+    # Title
+    ws2.merge_cells('A1:H1')
+    ws2['A1'].value = "SUBJECT-WISE ATTENDANCE BREAKDOWN FOR DEBARRED STUDENTS"
+    ws2['A1'].font = Font(bold=True, size=14, color="2980B9")
+    ws2['A1'].alignment = center_align
+    ws2.row_dimensions[1].height = 30
+    
+    headers2 = ["S.No", "College ID", "Student Name", "Subject", "Subject Code",
+                "Attendance %", "Attended", "Total Classes"]
+    for col_idx, header in enumerate(headers2, 1):
+        cell = ws2.cell(row=2, column=col_idx, value=header)
+        cell.font = header_font
+        cell.fill = blue_fill
+        cell.alignment = center_align
+        cell.border = thin_border
+    
+    row_num = 3
+    serial = 1
     for student in students:
-        ws1.append([
-            student["college_id"],
-            student["name"],
-            student["branch_code"],
-            student["study_year"],
-            student["section"],
-            student["overall_attendance"],
-            student["attended_classes"],
-            student["total_classes"],
-            student.get("phone", ""),
-            student.get("father_phone", "")
-        ])
-    
-    # Sheet 2: Subject-wise
-    ws2 = wb.create_sheet("Subject-wise Details")
-    headers2 = ["College ID", "Name", "Subject", "Subject Code", "Attendance %", "Attended", "Total"]
-    ws2.append(headers2)
-    
-    for cell in ws2[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill(start_color="0066CC", end_color="0066CC", fill_type="solid")
-        cell.alignment = Alignment(horizontal="center")
-    
-    for student in students:
+        if not student.get("subject_wise"):
+            continue
         for subject in student["subject_wise"]:
-            ws2.append([
-                student["college_id"],
-                student["name"],
-                subject["subject"],
-                subject["subject_code"],
-                subject["attendance"],
-                subject["attended"],
-                subject["total"]
-            ])
+            ws2.cell(row=row_num, column=1, value=serial).alignment = center_align
+            ws2.cell(row=row_num, column=2, value=student["college_id"]).alignment = left_align
+            ws2.cell(row=row_num, column=3, value=student["name"]).alignment = left_align
+            ws2.cell(row=row_num, column=4, value=subject["subject"]).alignment = left_align
+            ws2.cell(row=row_num, column=5, value=subject["subject_code"]).alignment = center_align
+            
+            att_cell = ws2.cell(row=row_num, column=6, value=subject["attendance"])
+            att_cell.alignment = center_align
+            if subject["attendance"] < 50:
+                att_cell.font = red_font
+            elif subject["attendance"] < 75:
+                att_cell.font = orange_font
+            
+            ws2.cell(row=row_num, column=7, value=subject["attended"]).alignment = center_align
+            ws2.cell(row=row_num, column=8, value=subject["total"]).alignment = center_align
+            
+            for col in range(1, 9):
+                ws2.cell(row=row_num, column=col).border = thin_border
+            
+            serial += 1
+            row_num += 1
     
-    # Auto-adjust columns
+    # ─── Auto-adjust column widths ───
     for ws in [ws1, ws2]:
         for column in ws.columns:
             max_length = 0
@@ -953,8 +1067,8 @@ async def export_debarred_report(
                         max_length = len(str(cell.value))
                 except:
                     pass
-            adjusted_width = min(max_length + 2, 50)
-            ws.column_dimensions[column_letter].width = adjusted_width
+            adjusted_width = min(max_length + 3, 50)
+            ws.column_dimensions[column_letter].width = max(adjusted_width, 10)
     
     filename = f"debarred_report_{start_date}_to_{end_date}.xlsx"
     filepath = Path("uploads") / "reports" / filename
@@ -1263,21 +1377,26 @@ async def get_branch_sections(
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Get all sections for a specific branch."""
+    """Get all sections for a specific branch, grouped by year."""
     from app.models.schemas import Section
     
     sections = db.query(Section).filter(Section.branch_id == branch_id).all()
     
+    # Group by study_year for frontend consumption
+    grouped = {}
+    for s in sections:
+        year = s.study_year
+        if year not in grouped:
+            grouped[year] = []
+        grouped[year].append({
+            "id": s.id,
+            "name": s.name,
+            "study_year": s.study_year,
+        })
+    
     return {
         "status": "success",
-        "sections": [
-            {
-                "id": s.id,
-                "name": s.name,
-                "study_year": s.study_year,
-            }
-            for s in sections
-        ]
+        "sections": grouped
     }
 
 

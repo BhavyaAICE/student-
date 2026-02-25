@@ -627,6 +627,89 @@ async def cleanup_orphaned_records(
     }
 
 
+@router.post("/backfill-embeddings")
+async def backfill_embeddings(
+    db: Session = Depends(get_db),
+    authorized: bool = Depends(verify_admin_session)
+):
+    """
+    SUPER ADMIN: Compute face embeddings for all students who don't have one.
+    This is needed for students registered before the pre-computed embedding feature.
+    """
+    students_without = db.query(Student).filter(Student.face_embedding.is_(None)).all()
+    
+    if not students_without:
+        return {
+            "status": "success",
+            "message": "All students already have embeddings",
+            "computed": 0,
+            "failed": 0
+        }
+    
+    computed = 0
+    failed = 0
+    
+    from deepface import DeepFace
+    
+    for student in students_without:
+        try:
+            if not student.image_path or not os.path.exists(student.image_path):
+                print(f"⚠️ Image missing for {student.college_id}: {student.image_path}")
+                failed += 1
+                continue
+            
+            embedding_objs = DeepFace.represent(
+                img_path=student.image_path,
+                model_name="ArcFace",
+                detector_backend="retinaface",
+                enforce_detection=False
+            )
+            
+            if embedding_objs:
+                student.face_embedding = json.dumps(embedding_objs[0]["embedding"])
+                computed += 1
+                print(f"✅ Embedding computed for {student.college_id} ({computed}/{len(students_without)})")
+            else:
+                failed += 1
+                print(f"⚠️ No face detected for {student.college_id}")
+                
+        except Exception as e:
+            failed += 1
+            print(f"❌ Failed for {student.college_id}: {e}")
+    
+    db.commit()
+    
+    return {
+        "status": "success",
+        "message": f"Computed {computed} embeddings, {failed} failed",
+        "computed": computed,
+        "failed": failed,
+        "total_processed": len(students_without)
+    }
+
+
+@router.get("/embedding-status")
+async def get_embedding_status(
+    db: Session = Depends(get_db),
+    authorized: bool = Depends(verify_admin_session)
+):
+    """
+    SUPER ADMIN: Check how many students have pre-computed face embeddings.
+    """
+    total = db.query(func.count(Student.id)).scalar() or 0
+    with_embedding = db.query(func.count(Student.id)).filter(Student.face_embedding.isnot(None)).scalar() or 0
+    without_embedding = total - with_embedding
+    
+    return {
+        "status": "success",
+        "total_students": total,
+        "with_embedding": with_embedding,
+        "without_embedding": without_embedding,
+        "coverage_percent": round((with_embedding / total * 100), 1) if total > 0 else 0
+    }
+
+
+
 # ============================================================================
 # SUPER ADMIN ADVANCED REPORTS
 # ============================================================================
@@ -1177,7 +1260,7 @@ async def academic_year_rollover(
     The order matters! We start from highest year first to prevent
     students being skipped or promoted twice.
     """
-    from app.models.schemas import LeaveApplication, Marks
+    from app.models.schemas import LeaveApplication, Marks, FacultyRating
     
     promotion_results = {
         "4th Year → Alumni": 0,
@@ -1197,6 +1280,7 @@ async def academic_year_rollover(
         "attendance_records": 0,
         "leave_applications": 0,
         "marks_entries": 0,
+        "faculty_ratings": 0,
     }
     
     if all_student_ids:
@@ -1226,6 +1310,12 @@ async def academic_year_rollover(
             Marks.student_id.in_(all_student_ids)
         ).delete(synchronize_session=False)
         data_cleaned["marks_entries"] = marks_deleted
+
+        # Delete faculty ratings (fresh start for new academic year)
+        ratings_deleted = db.query(FacultyRating).filter(
+            FacultyRating.student_id.in_(all_student_ids)
+        ).delete(synchronize_session=False)
+        data_cleaned["faculty_ratings"] = ratings_deleted
     
     db.flush()
     
@@ -2270,39 +2360,43 @@ async def get_all_subjects(
 
 
 @router.get("/sections/batch-admin")
-async def get_section_batch_admin(
+async def get_section_batch_admins(
     branch_id: int,
     study_year: str,
     section: str,
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Get the batch admin for a specific section."""
-    from app.models.schemas import Teacher
+    """Get ALL batch admins for a specific section (supports multiple admins)."""
+    from app.models.schemas import Teacher, BatchAdminAssignment
     
-    admin = db.query(Teacher).filter(
-        Teacher.is_batch_admin == True,
-        Teacher.batch_admin_branch_id == branch_id,
-        Teacher.batch_admin_year == study_year,
-        Teacher.batch_admin_section == section
-    ).first()
+    assignments = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.branch_id == branch_id,
+        BatchAdminAssignment.study_year == study_year,
+        BatchAdminAssignment.section == section
+    ).all()
     
-    if not admin:
-        return {"status": "success", "admin": None}
-        
+    admins = []
+    for a in assignments:
+        t = a.teacher
+        admins.append({
+            "id": t.id,
+            "name": t.name,
+            "email": t.email,
+            "phone": t.phone,
+            "assigned_at": a.assigned_at.isoformat() if a.assigned_at else None
+        })
+    
+    # Backward compat: also expose first admin as "admin" (may be None)
     return {
         "status": "success",
-        "admin": {
-            "id": admin.id,
-            "name": admin.name,
-            "email": admin.email,
-            "phone": admin.phone
-        }
+        "admins": admins,
+        "admin": admins[0] if admins else None
     }
 
 
 @router.post("/sections/assign-batch-admin")
-async def assign_batch_admin(
+async def assign_batch_admin_to_section(
     branch_id: int = Body(...),
     study_year: str = Body(...),
     section: str = Body(...),
@@ -2310,34 +2404,32 @@ async def assign_batch_admin(
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Assign a teacher as Batch Admin for a section."""
-    from app.models.schemas import Teacher
+    """Assign a teacher as Batch Admin for a section. Supports multiple admins per section."""
+    from app.models.schemas import Teacher, BatchAdminAssignment
     
     # 1. Verify Teacher
     teacher = db.query(Teacher).filter(Teacher.id == teacher_id).first()
     if not teacher:
         raise HTTPException(status_code=404, detail="Teacher not found")
-        
-    # 2. Remove existing admin for this section (if any)
-    existing_admin = db.query(Teacher).filter(
-        Teacher.is_batch_admin == True,
-        Teacher.batch_admin_branch_id == branch_id,
-        Teacher.batch_admin_year == study_year,
-        Teacher.batch_admin_section == section
+
+    # 2. Upsert into BatchAdminAssignment join table (no eviction of existing admins)
+    existing_assignment = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.teacher_id == teacher_id,
+        BatchAdminAssignment.branch_id == branch_id,
+        BatchAdminAssignment.study_year == study_year,
+        BatchAdminAssignment.section == section
     ).first()
-    
-    if existing_admin:
-        existing_admin.is_batch_admin = False
-        existing_admin.batch_admin_branch_id = None
-        existing_admin.batch_admin_year = None
-        existing_admin.batch_admin_section = None
-    
-    # 3. Assign new admin
-    # First, clear any previous assignment this teacher had (a teacher can only be admin of ONE batch)
-    if teacher.is_batch_admin:
-        # Optionally warn or just overwrite. We overwrite.
-        pass
-        
+
+    if not existing_assignment:
+        new_assignment = BatchAdminAssignment(
+            teacher_id=teacher_id,
+            branch_id=branch_id,
+            study_year=study_year,
+            section=section
+        )
+        db.add(new_assignment)
+
+    # 3. Update teacher's inline fields for backward compat (reflects this assignment)
     teacher.is_batch_admin = True
     teacher.batch_admin_branch_id = branch_id
     teacher.batch_admin_year = study_year
@@ -2348,6 +2440,64 @@ async def assign_batch_admin(
     return {
         "status": "success",
         "message": f"Assigned {teacher.name} as Batch Admin for {study_year} Section {section}"
+    }
+
+
+@router.delete("/sections/remove-batch-admin")
+async def remove_batch_admin_from_section(
+    branch_id: int,
+    study_year: str,
+    section: str,
+    teacher_id: int,
+    db: Session = Depends(get_db),
+    authorized: bool = Depends(verify_admin_session)
+):
+    """Remove a specific batch admin from a section. Other admins in the section are unaffected."""
+    from app.models.schemas import Teacher, BatchAdminAssignment
+
+    assignment = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.teacher_id == teacher_id,
+        BatchAdminAssignment.branch_id == branch_id,
+        BatchAdminAssignment.study_year == study_year,
+        BatchAdminAssignment.section == section
+    ).first()
+
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    db.delete(assignment)
+
+    # Clear teacher's inline fields only if they have no remaining assignments
+    teacher = db.query(Teacher).filter(Teacher.id == teacher_id).first()
+    if teacher:
+        remaining = db.query(BatchAdminAssignment).filter(
+            BatchAdminAssignment.teacher_id == teacher_id
+        ).count()
+        # count is still 1 in this session until flush; check after delete
+        db.flush()
+        remaining_after = db.query(BatchAdminAssignment).filter(
+            BatchAdminAssignment.teacher_id == teacher_id
+        ).count()
+        if remaining_after == 0:
+            teacher.is_batch_admin = False
+            teacher.batch_admin_branch_id = None
+            teacher.batch_admin_year = None
+            teacher.batch_admin_section = None
+        else:
+            # Update inline fields to reflect their first remaining assignment
+            first = db.query(BatchAdminAssignment).filter(
+                BatchAdminAssignment.teacher_id == teacher_id
+            ).first()
+            if first:
+                teacher.batch_admin_branch_id = first.branch_id
+                teacher.batch_admin_year = first.study_year
+                teacher.batch_admin_section = first.section
+
+    db.commit()
+
+    return {
+        "status": "success",
+        "message": f"Removed batch admin assignment for teacher {teacher_id} from {study_year} Section {section}"
     }
 
 
@@ -3589,6 +3739,12 @@ async def get_faculty_ratings(
 ):
     """Get faculty ratings with optional filters."""
     from app.models.schemas import FacultyRating, Teacher, Subject, Class
+
+    # Auto-cleanup: remove ratings older than 4 months
+    cutoff = datetime.utcnow() - timedelta(days=120)
+    purged = db.query(FacultyRating).filter(FacultyRating.created_at < cutoff).delete(synchronize_session=False)
+    if purged:
+        db.commit()
     
     query = db.query(FacultyRating).join(Class, FacultyRating.class_id == Class.id)
     
@@ -3648,6 +3804,12 @@ async def get_faculty_ratings_stats(
     """Get aggregate statistics for faculty ratings."""
     from app.models.schemas import FacultyRating, Teacher, Subject, Class
     from collections import defaultdict
+
+    # Auto-cleanup: remove ratings older than 4 months
+    cutoff = datetime.utcnow() - timedelta(days=120)
+    purged = db.query(FacultyRating).filter(FacultyRating.created_at < cutoff).delete(synchronize_session=False)
+    if purged:
+        db.commit()
     
     query = db.query(FacultyRating).join(Class, FacultyRating.class_id == Class.id)
     
@@ -3727,12 +3889,29 @@ async def get_section_analytics(
     branch_id: int,
     study_year: str,
     section: str,
+    period: str = "all",  # "daily", "weekly", "monthly", "all"
     db: Session = Depends(get_db),
     authorized: bool = Depends(verify_admin_session)
 ):
-    """Get average marks (mid1/mid2 per subject) and attendance for a section."""
+    """Get average marks (mid1/mid2 per subject) and attendance for a section.
+    Period filter applies to attendance only (marks are exam-based)."""
     from app.models.schemas import Student, Marks, Attendance, Subject, Class
     from sqlalchemy import func
+    from datetime import timedelta
+
+    # Calculate date range for attendance filter
+    now = datetime.utcnow()
+    date_filter = None
+    period_label = "All Time"
+    if period == "daily":
+        date_filter = now.date()
+        period_label = "Today"
+    elif period == "weekly":
+        date_filter = (now - timedelta(days=7)).date()
+        period_label = "Last 7 Days"
+    elif period == "monthly":
+        date_filter = (now - timedelta(days=30)).date()
+        period_label = "Last 30 Days"
 
     # Get students in this section
     student_ids = [s.id for s in db.query(Student.id).filter(
@@ -3745,10 +3924,12 @@ async def get_section_analytics(
         return {"status": "success", "analytics": {
             "student_count": 0,
             "avg_attendance": 0,
-            "subjects": []
+            "subjects": [],
+            "period": period,
+            "period_label": period_label
         }}
 
-    # Subject-wise marks for mid1 and mid2
+    # Subject-wise marks for mid1 and mid2 (not filtered by period — marks are exam-based)
     marks_data = db.query(
         Subject.id,
         Subject.name,
@@ -3781,18 +3962,24 @@ async def get_section_analytics(
             subjects_map[sid]["mid2_avg"] = round(float(row[4] or 0), 1)
             subjects_map[sid]["mid2_max"] = round(float(row[5] or 30), 1)
 
-    # Per-subject class counts
-    subject_class_counts = db.query(
+    # Per-subject class counts (filtered by period)
+    class_query = db.query(
         Class.subject_id,
         func.count(Class.id).label("total"),
     ).filter(
         Class.study_year == study_year,
         Class.section == section,
         Class.subject_id.isnot(None)
-    ).group_by(Class.subject_id).all()
+    )
+    if date_filter:
+        if period == "daily":
+            class_query = class_query.filter(func.date(Class.date) == date_filter)
+        else:
+            class_query = class_query.filter(func.date(Class.date) >= date_filter)
+    subject_class_counts = class_query.group_by(Class.subject_id).all()
 
-    # Per-subject attendance (avg across students)
-    subject_attendance = db.query(
+    # Per-subject attendance (filtered by period)
+    att_query = db.query(
         Class.subject_id,
         func.count(Attendance.id).label("attended"),
     ).join(Attendance, Attendance.class_id == Class.id)\
@@ -3801,7 +3988,13 @@ async def get_section_analytics(
         Class.study_year == study_year,
         Class.section == section,
         Class.subject_id.isnot(None)
-    ).group_by(Class.subject_id).all()
+    )
+    if date_filter:
+        if period == "daily":
+            att_query = att_query.filter(func.date(Class.date) == date_filter)
+        else:
+            att_query = att_query.filter(func.date(Class.date) >= date_filter)
+    subject_attendance = att_query.group_by(Class.subject_id).all()
 
     total_class_map = {row[0]: row[1] for row in subject_class_counts}
     attended_map = {row[0]: row[1] for row in subject_attendance}
@@ -3870,6 +4063,8 @@ async def get_section_analytics(
             "avg_attendance": avg_attendance,
             "total_classes": overall_total_classes,
             "subjects": list(subjects_map.values()),
+            "period": period,
+            "period_label": period_label
         }
     }
 

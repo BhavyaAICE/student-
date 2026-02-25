@@ -1,5 +1,4 @@
-
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
     View,
@@ -7,165 +6,109 @@ import {
     StyleSheet,
     TouchableOpacity,
     StatusBar,
-    Dimensions,
-    ScrollView,
     Animated,
+    Image,
+    Dimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { colors, spacing, borderRadius, typography, shadows } from '../../styles/theme';
+import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 
-// ─── Portal Data (routes remain unchanged) ───
-const portals = [
+// ─── Color Palette ───
+const C = {
+    navyDeep: '#060e1a',
+    navyPrimary: '#0b1628',
+    navyCard: '#0d1a2d',
+    navyLighter: '#101f36',
+    navyBorder: '#162844',
+    steelBlue: '#3d6a9e',
+    steelLight: '#5a8ec4',
+    white: '#ffffff',
+    whiteMuted: '#c8d6e5',
+    whiteSubtle: '#8a9bb5',
+    green: '#4ade80',
+    selectedBg: '#0f2444',
+    selectedBorder: '#5a8ec4',
+};
+
+// ─── Role definitions (3 top-level roles) ───
+const roles = [
     {
         id: 'student',
-        title: 'Student',
-        subtitle: 'View attendance, marks & assignments',
-        icon: '🎓',
-        gradient: ['#667EEA', '#764BA2'],
-        accentColor: '#667EEA',
-        decorIcon: '📚',
+        label: 'Student',
+        description: 'View attendance, marks & assignments',
+        icon: 'user-graduate',
         route: 'StudentLogin',
     },
     {
         id: 'teacher',
-        title: 'Teacher',
-        subtitle: 'Mark attendance & manage classes',
-        icon: '👨‍🏫',
-        gradient: ['#11998E', '#38EF7D'],
-        accentColor: '#11998E',
-        decorIcon: '📝',
+        label: 'Teacher',
+        description: 'Mark attendance & manage classes',
+        icon: 'chalkboard-teacher',
         route: 'TeacherLogin',
     },
     {
         id: 'admin',
-        title: 'Admin',
-        subtitle: 'Manage students, teachers & timetable',
-        icon: '⚙️',
-        gradient: ['#F2994A', '#F2C94C'],
-        accentColor: '#F2994A',
-        decorIcon: '🏛️',
-        route: 'AdminLogin',
-    },
-    {
-        id: 'superadmin',
-        title: 'Administration',
-        subtitle: 'Complete system control & analytics',
-        icon: '🛡️',
-        gradient: ['#EB3349', '#F45C43'],
-        accentColor: '#EB3349',
-        decorIcon: '📊',
-        route: 'SuperAdminLogin',
+        label: 'Admin / Staff',
+        description: 'Admin or Super Admin portal access',
+        icon: 'user-shield',
+        route: 'AdminPortalSelect', // intermediate screen
     },
 ];
 
-// ─── Floating Particle ───
-const FloatingParticle = ({ delay, startX, startY, size, color }) => {
-    const anim = useRef(new Animated.Value(0)).current;
-
-    useEffect(() => {
-        Animated.loop(
-            Animated.sequence([
-                Animated.delay(delay),
-                Animated.timing(anim, {
-                    toValue: 1,
-                    duration: 4000 + Math.random() * 2000,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(anim, {
-                    toValue: 0,
-                    duration: 4000 + Math.random() * 2000,
-                    useNativeDriver: true,
-                }),
-            ])
-        ).start();
-    }, []);
-
-    const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [0, -30] });
-    const opacity = anim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.15, 0.4, 0.15] });
-    const scale = anim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.8, 1.2, 0.8] });
-
-    return (
-        <Animated.View
-            style={{
-                position: 'absolute',
-                left: startX,
-                top: startY,
-                width: size,
-                height: size,
-                borderRadius: size / 2,
-                backgroundColor: color,
-                opacity,
-                transform: [{ translateY }, { scale }],
-            }}
-            pointerEvents="none"
-        />
-    );
-};
-
-// ─── Animated Portal Card ───
-const PortalCard = ({ portal, index, onPress }) => {
-    const entryAnim = useRef(new Animated.Value(0)).current;
+// ─── Single animated role row ───
+const RoleRow = ({ role, selected, onPress }) => {
     const scaleAnim = useRef(new Animated.Value(1)).current;
+    const entryAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
         Animated.spring(entryAnim, {
             toValue: 1,
-            delay: 300 + index * 120,
+            delay: roles.indexOf(role) * 90 + 300,
             friction: 8,
-            tension: 40,
+            tension: 45,
             useNativeDriver: true,
         }).start();
     }, []);
 
-    const translateY = entryAnim.interpolate({ inputRange: [0, 1], outputRange: [60, 0] });
-    const opacity = entryAnim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0.5, 1] });
-
-    const handlePressIn = () => {
-        Animated.spring(scaleAnim, { toValue: 0.96, useNativeDriver: true, friction: 8 }).start();
-    };
-    const handlePressOut = () => {
+    const handlePressIn = () =>
+        Animated.spring(scaleAnim, { toValue: 0.97, useNativeDriver: true, friction: 8 }).start();
+    const handlePressOut = () =>
         Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true, friction: 8 }).start();
-    };
+
+    const translateY = entryAnim.interpolate({ inputRange: [0, 1], outputRange: [30, 0] });
+    const opacity = entryAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
 
     return (
-        <Animated.View style={{ opacity, transform: [{ translateY }, { scale: scaleAnim }], marginBottom: 16 }}>
+        <Animated.View style={{ opacity, transform: [{ translateY }, { scale: scaleAnim }] }}>
             <TouchableOpacity
-                onPress={() => onPress(portal)}
+                onPress={() => onPress(role)}
                 onPressIn={handlePressIn}
                 onPressOut={handlePressOut}
                 activeOpacity={1}
             >
-                <View style={cardStyles.outer}>
-                    <LinearGradient
-                        colors={portal.gradient}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={cardStyles.gradient}
-                    >
-                        {/* Decorative background circle */}
-                        <View style={cardStyles.decorCircle}>
-                            <Text style={cardStyles.decorEmoji}>{portal.decorIcon}</Text>
-                        </View>
+                <View style={[styles.roleRow, selected && styles.roleRowSelected]}>
+                    {/* Left icon */}
+                    <View style={[styles.iconBox, selected && styles.iconBoxSelected]}>
+                        <FontAwesome5
+                            name={role.icon}
+                            size={18}
+                            color={selected ? C.steelLight : C.whiteSubtle}
+                        />
+                    </View>
 
-                        {/* Content */}
-                        <View style={cardStyles.content}>
-                            <View style={cardStyles.iconContainer}>
-                                <Text style={cardStyles.icon}>{portal.icon}</Text>
-                            </View>
-                            <View style={cardStyles.textBlock}>
-                                <Text style={cardStyles.title}>{portal.title}</Text>
-                                <Text style={cardStyles.subtitle}>{portal.subtitle}</Text>
-                            </View>
-                            <View style={cardStyles.arrowContainer}>
-                                <Text style={cardStyles.arrow}>›</Text>
-                            </View>
-                        </View>
+                    {/* Text */}
+                    <View style={styles.roleText}>
+                        <Text style={[styles.roleLabel, selected && styles.roleLabelSelected]}>
+                            {role.label}
+                        </Text>
+                        <Text style={styles.roleDesc}>{role.description}</Text>
+                    </View>
 
-                        {/* Bottom accent line */}
-                        <View style={cardStyles.accentLine} />
-                    </LinearGradient>
+                    {/* Selection indicator */}
+                    <View style={[styles.radioOuter, selected && styles.radioOuterSelected]}>
+                        {selected && <View style={styles.radioInner} />}
+                    </View>
                 </View>
             </TouchableOpacity>
         </Animated.View>
@@ -174,338 +117,256 @@ const PortalCard = ({ portal, index, onPress }) => {
 
 // ─── Main Screen ───
 const PortalSelectScreen = ({ navigation }) => {
+    const [selected, setSelected] = useState(null);
     const headerAnim = useRef(new Animated.Value(0)).current;
+    const fadeAnim = useRef(new Animated.Value(0)).current;
+    const btnAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
-        Animated.timing(headerAnim, {
-            toValue: 1,
-            duration: 900,
-            useNativeDriver: true,
-        }).start();
+        Animated.parallel([
+            Animated.timing(headerAnim, { toValue: 1, duration: 650, useNativeDriver: true }),
+            Animated.timing(fadeAnim, { toValue: 1, duration: 600, delay: 150, useNativeDriver: true }),
+        ]).start();
     }, []);
 
-    const handlePortalSelect = (portal) => {
-        navigation.navigate(portal.route);
+    // Animate button in on first selection
+    useEffect(() => {
+        if (selected) {
+            Animated.spring(btnAnim, {
+                toValue: 1,
+                friction: 7,
+                tension: 50,
+                useNativeDriver: true,
+            }).start();
+        } else {
+            Animated.timing(btnAnim, { toValue: 0, duration: 150, useNativeDriver: true }).start();
+        }
+    }, [!!selected]);
+
+    const handleSelect = (role) => {
+        setSelected(role.id === selected ? null : role.id);
     };
 
-    const headerOpacity = headerAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
-    const headerTranslate = headerAnim.interpolate({ inputRange: [0, 1], outputRange: [-30, 0] });
+    const handleContinue = () => {
+        const role = roles.find(r => r.id === selected);
+        if (role) navigation.navigate(role.route);
+    };
+
+    const headerTranslate = headerAnim.interpolate({ inputRange: [0, 1], outputRange: [-20, 0] });
+    const btnScale = btnAnim.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] });
+    const btnOpacity = btnAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
 
     return (
         <View style={styles.root}>
-            <StatusBar barStyle="light-content" backgroundColor="#060B18" />
-
-            {/* Background gradient */}
-            <LinearGradient
-                colors={['#060B18', '#0D1B2A', '#1B2838']}
-                style={StyleSheet.absoluteFillObject}
-            />
-
-            {/* Floating particles */}
-            <FloatingParticle delay={0} startX={width * 0.1} startY={height * 0.08} size={6} color="#667EEA" />
-            <FloatingParticle delay={600} startX={width * 0.85} startY={height * 0.12} size={4} color="#38EF7D" />
-            <FloatingParticle delay={300} startX={width * 0.5} startY={height * 0.05} size={5} color="#F2994A" />
-            <FloatingParticle delay={900} startX={width * 0.25} startY={height * 0.15} size={3} color="#EB3349" />
-            <FloatingParticle delay={1200} startX={width * 0.7} startY={height * 0.06} size={7} color="#764BA2" />
-            <FloatingParticle delay={400} startX={width * 0.15} startY={height * 0.2} size={4} color="#F45C43" />
-            <FloatingParticle delay={800} startX={width * 0.9} startY={height * 0.18} size={5} color="#11998E" />
-
+            <StatusBar barStyle="light-content" backgroundColor={C.navyDeep} />
             <SafeAreaView style={styles.container}>
-                <ScrollView
-                    contentContainerStyle={styles.scrollContent}
-                    showsVerticalScrollIndicator={false}
-                    bounces={true}
-                    overScrollMode="always"
+
+                {/* Top accent bar */}
+                <View style={styles.topBar} />
+
+                {/* Header */}
+                <Animated.View style={[styles.headerBar, { opacity: fadeAnim }]}>
+                    <View style={styles.headerLeft}>
+                        <Image
+                            source={require('../../../assets/college-logo.jpg')}
+                            style={styles.headerLogo}
+                        />
+                        <View>
+                            <Text style={styles.headerTitle}>Anand International College of Engineering</Text>
+                            <Text style={styles.headerLabel}>STUDENT ATTENDANCE SYSTEM</Text>
+                        </View>
+                    </View>
+                    <View style={styles.badge}>
+                        <View style={styles.badgeDot} />
+                        <Text style={styles.badgeText}>Powered by the Dawns</Text>
+                    </View>
+                </Animated.View>
+
+                {/* Hero */}
+                <Animated.View
+                    style={[
+                        styles.hero,
+                        { opacity: headerAnim, transform: [{ translateY: headerTranslate }] },
+                    ]}
                 >
-                    {/* Header */}
-                    <Animated.View style={[styles.header, { opacity: headerOpacity, transform: [{ translateY: headerTranslate }] }]}>
-                        {/* Logo badge */}
-                        <View style={styles.logoBadge}>
-                            <LinearGradient
-                                colors={['#667EEA', '#764BA2']}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 1 }}
-                                style={styles.logoGradient}
-                            >
-                                <Text style={styles.logoEmoji}>📱</Text>
-                            </LinearGradient>
-                        </View>
+                    <View style={styles.logoRing}>
+                        <Image
+                            source={require('../../../assets/college-logo.jpg')}
+                            style={styles.heroLogo}
+                        />
+                    </View>
+                    <Text style={styles.heroTitle}>Welcome Back</Text>
+                    <Text style={styles.heroSub}>Who are you? Select your role to continue.</Text>
+                </Animated.View>
 
-                        <Text style={styles.heroTitle}>Student Attendance</Text>
-                        <Text style={styles.heroTitleAccent}>System</Text>
-
-                        {/* Subtitle with glass pill */}
-                        <View style={styles.subtitlePill}>
-                            <View style={styles.pillDot} />
-                            <Text style={styles.subtitlePillText}>Powered by Face Recognition</Text>
-                        </View>
-
-                        <Text style={styles.heroDescription}>
-                            Select your portal to access{'\n'}the management system
-                        </Text>
-                    </Animated.View>
-
-                    {/* Divider */}
-                    <View style={styles.divider}>
-                        <View style={styles.dividerLine} />
-                        <Text style={styles.dividerText}>PORTALS</Text>
-                        <View style={styles.dividerLine} />
+                {/* ─── Role List ─── */}
+                <Animated.View style={[styles.rolesSection, { opacity: fadeAnim }]}>
+                    <View style={styles.sectionLabel}>
+                        <View style={styles.labelLine} />
+                        <Text style={styles.labelText}>SELECT ROLE</Text>
+                        <View style={styles.labelLine} />
                     </View>
 
-                    {/* Portal Cards */}
-                    <View style={styles.cardsContainer}>
-                        {portals.map((portal, index) => (
-                            <PortalCard
-                                key={portal.id}
-                                portal={portal}
-                                index={index}
-                                onPress={handlePortalSelect}
+                    <View style={styles.roleList}>
+                        {roles.map(role => (
+                            <RoleRow
+                                key={role.id}
+                                role={role}
+                                selected={selected === role.id}
+                                onPress={handleSelect}
                             />
                         ))}
                     </View>
+                </Animated.View>
 
-                    {/* Footer */}
-                    <View style={styles.footer}>
-                        <View style={styles.footerDivider} />
-                        <View style={styles.footerBadge}>
-                            <Text style={styles.footerBadgeText}>🔒 Secure Access</Text>
-                        </View>
-                        <Text style={styles.versionText}>v2.0.0 • SAS Platform</Text>
-                    </View>
-                </ScrollView>
+                {/* ─── Continue Button ─── */}
+                <Animated.View
+                    style={[styles.btnWrapper, { opacity: btnOpacity, transform: [{ scale: btnScale }] }]}
+                    pointerEvents={selected ? 'auto' : 'none'}
+                >
+                    <TouchableOpacity
+                        style={styles.continueBtn}
+                        onPress={handleContinue}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.continueBtnText}>Continue</Text>
+                        <Ionicons name="arrow-forward" size={16} color={C.white} style={{ marginLeft: 8 }} />
+                    </TouchableOpacity>
+                </Animated.View>
+
+                {/* Footer */}
+                <Animated.View style={[styles.footer, { opacity: fadeAnim }]}>
+                    <Ionicons name="lock-closed" size={10} color={C.steelBlue} />
+                    <Text style={styles.footerText}>Secure Access · V2.0.0 · SAS PLATFORM</Text>
+                </Animated.View>
+
             </SafeAreaView>
         </View>
     );
 };
 
-// ─── Card Styles ───
-const cardStyles = StyleSheet.create({
-    outer: {
-        borderRadius: 20,
-        overflow: 'hidden',
-        ...shadows.lg,
-    },
-    gradient: {
-        paddingVertical: 22,
-        paddingHorizontal: 20,
-        position: 'relative',
-        overflow: 'hidden',
-    },
-    decorCircle: {
-        position: 'absolute',
-        right: -15,
-        top: -15,
-        width: 80,
-        height: 80,
-        borderRadius: 40,
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    decorEmoji: {
-        fontSize: 28,
-        opacity: 0.5,
-        marginTop: 12,
-        marginRight: 10,
-    },
-    content: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    iconContainer: {
-        width: 52,
-        height: 52,
-        borderRadius: 16,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 16,
-    },
-    icon: {
-        fontSize: 28,
-    },
-    textBlock: {
-        flex: 1,
-    },
-    title: {
-        fontSize: 20,
-        fontWeight: '800',
-        color: '#FFFFFF',
-        letterSpacing: 0.3,
-        marginBottom: 3,
-    },
-    subtitle: {
-        fontSize: 13,
-        color: 'rgba(255,255,255,0.8)',
-        fontWeight: '500',
-        lineHeight: 18,
-    },
-    arrowContainer: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    arrow: {
-        fontSize: 22,
-        color: '#FFFFFF',
-        fontWeight: '300',
-        marginTop: -2,
-    },
-    accentLine: {
-        position: 'absolute',
-        bottom: 0,
-        left: 20,
-        right: 20,
-        height: 2,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        borderRadius: 1,
-    },
-});
-
-// ─── Screen Styles ───
+// ─── Styles ───
 const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: '#060B18',
-    },
-    container: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingBottom: 40,
-    },
+    root: { flex: 1, backgroundColor: C.navyDeep },
+    container: { flex: 1 },
+
+    topBar: { height: 2.5, backgroundColor: C.steelBlue, opacity: 0.6 },
 
     // Header
-    header: {
-        alignItems: 'center',
-        paddingTop: spacing.xl,
-        paddingHorizontal: spacing.lg,
-        paddingBottom: spacing.md,
-    },
-    logoBadge: {
-        marginBottom: 20,
-        ...shadows.lg,
-    },
-    logoGradient: {
-        width: 72,
-        height: 72,
-        borderRadius: 22,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    logoEmoji: {
-        fontSize: 36,
-    },
-    heroTitle: {
-        fontSize: 34,
-        fontWeight: '800',
-        color: '#EAEEF6',
-        letterSpacing: -1,
-        textAlign: 'center',
-    },
-    heroTitleAccent: {
-        fontSize: 34,
-        fontWeight: '800',
-        color: '#667EEA',
-        letterSpacing: -1,
-        marginTop: -6,
-        textAlign: 'center',
-    },
-    subtitlePill: {
+    headerBar: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: 'rgba(102, 126, 234, 0.12)',
-        borderRadius: 20,
+        justifyContent: 'space-between',
         paddingHorizontal: 16,
-        paddingVertical: 6,
-        marginTop: 14,
-        borderWidth: 1,
-        borderColor: 'rgba(102, 126, 234, 0.2)',
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: C.navyBorder,
+        backgroundColor: 'rgba(6,14,26,0.94)',
     },
-    pillDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: '#38EF7D',
-        marginRight: 8,
+    headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+    headerLogo: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.navyBorder },
+    headerTitle: { fontSize: 11, fontWeight: '700', color: C.white, letterSpacing: 0.1, flexShrink: 1 },
+    headerLabel: { fontSize: 7.5, color: C.whiteSubtle, letterSpacing: 2, fontWeight: '500', marginTop: 2 },
+    badge: {
+        flexDirection: 'row', alignItems: 'center', gap: 5,
+        paddingHorizontal: 10, paddingVertical: 4,
+        borderRadius: 20, borderWidth: 1, borderColor: C.navyBorder,
+        backgroundColor: 'rgba(13,26,45,0.6)',
+        marginLeft: 8,
     },
-    subtitlePillText: {
-        fontSize: 12,
-        color: '#8B9DC3',
-        fontWeight: '600',
-        letterSpacing: 0.3,
-    },
-    heroDescription: {
-        fontSize: 15,
-        color: '#5A6B85',
-        textAlign: 'center',
-        marginTop: 14,
-        lineHeight: 22,
-        fontWeight: '400',
-    },
+    badgeDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: C.green },
+    badgeText: { fontSize: 9, color: C.whiteMuted, fontWeight: '400' },
 
-    // Divider
-    divider: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: spacing.xl,
-        marginTop: 24,
-        marginBottom: 20,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: 'rgba(255,255,255,0.06)',
-    },
-    dividerText: {
-        fontSize: 11,
-        color: '#4A5568',
-        fontWeight: '700',
-        letterSpacing: 2,
-        marginHorizontal: 16,
-    },
-
-    // Cards
-    cardsContainer: {
-        paddingHorizontal: spacing.lg,
-    },
-
-    // Footer
-    footer: {
+    // Hero
+    hero: {
         alignItems: 'center',
         paddingTop: 28,
         paddingBottom: 20,
+        paddingHorizontal: 24,
     },
-    footerDivider: {
-        width: 40,
-        height: 3,
-        borderRadius: 2,
-        backgroundColor: 'rgba(255,255,255,0.06)',
-        marginBottom: 16,
+    logoRing: {
+        width: 80, height: 80, borderRadius: 40,
+        borderWidth: 4, borderColor: 'rgba(13,26,45,0.85)',
+        marginBottom: 18,
+        shadowColor: C.steelBlue,
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.15, shadowRadius: 20, elevation: 4,
     },
-    footerBadge: {
-        backgroundColor: 'rgba(56, 239, 125, 0.08)',
-        borderRadius: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 6,
+    heroLogo: { width: 72, height: 72, borderRadius: 36 },
+    heroTitle: { fontSize: 24, fontWeight: '700', color: C.white, letterSpacing: -0.3, marginBottom: 6 },
+    heroSub: { fontSize: 13, color: C.whiteSubtle, fontWeight: '300', letterSpacing: 0.2, textAlign: 'center' },
+
+    // Roles section
+    rolesSection: { paddingHorizontal: 20, flex: 1 },
+    sectionLabel: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+    labelLine: { flex: 1, height: 1, backgroundColor: C.navyBorder },
+    labelText: { fontSize: 9, color: C.whiteSubtle, fontWeight: '600', letterSpacing: 3.5, marginHorizontal: 14 },
+    roleList: { gap: 12 },
+
+    // Role row card
+    roleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: C.navyCard,
         borderWidth: 1,
-        borderColor: 'rgba(56, 239, 125, 0.15)',
-        marginBottom: 10,
+        borderColor: C.navyBorder,
+        borderRadius: 14,
+        padding: 16,
+        gap: 14,
     },
-    footerBadgeText: {
-        fontSize: 12,
-        color: '#38EF7D',
-        fontWeight: '600',
+    roleRowSelected: {
+        backgroundColor: C.selectedBg,
+        borderColor: C.selectedBorder,
     },
-    versionText: {
-        fontSize: 11,
-        color: '#3A4556',
-        fontWeight: '500',
-        letterSpacing: 0.5,
+    iconBox: {
+        width: 46, height: 46, borderRadius: 12,
+        backgroundColor: C.navyLighter,
+        borderWidth: 1, borderColor: C.navyBorder,
+        justifyContent: 'center', alignItems: 'center',
     },
+    iconBoxSelected: {
+        backgroundColor: 'rgba(90,142,196,0.15)',
+        borderColor: 'rgba(90,142,196,0.4)',
+    },
+    roleText: { flex: 1 },
+    roleLabel: { fontSize: 15, fontWeight: '700', color: C.whiteMuted, marginBottom: 3 },
+    roleLabelSelected: { color: C.white },
+    roleDesc: { fontSize: 11.5, color: C.whiteSubtle, lineHeight: 16, fontWeight: '300' },
+
+    // Radio
+    radioOuter: {
+        width: 20, height: 20, borderRadius: 10,
+        borderWidth: 2, borderColor: C.navyBorder,
+        justifyContent: 'center', alignItems: 'center',
+    },
+    radioOuterSelected: { borderColor: C.steelLight },
+    radioInner: {
+        width: 10, height: 10, borderRadius: 5,
+        backgroundColor: C.steelLight,
+    },
+
+    // Continue button
+    btnWrapper: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 4 },
+    continueBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: C.steelBlue,
+        borderRadius: 14,
+        paddingVertical: 15,
+        shadowColor: C.steelBlue,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.4, shadowRadius: 12, elevation: 6,
+    },
+    continueBtnText: { fontSize: 15, fontWeight: '700', color: C.white, letterSpacing: 0.3 },
+
+    // Footer
+    footer: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: 6, paddingVertical: 14,
+        borderTopWidth: 1, borderTopColor: C.navyBorder, marginTop: 4,
+    },
+    footerText: { fontSize: 9.5, color: C.whiteSubtle, letterSpacing: 0.5, opacity: 0.7 },
 });
 
 export default PortalSelectScreen;

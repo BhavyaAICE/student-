@@ -135,21 +135,41 @@ async def get_student_subjects(college_id: str, db: Session = Depends(get_db), t
         (Subject.section == student.section) | (Subject.section == None)
     ).all()
     
+    # Look up mid-term attendance reset date (graceful if column not yet migrated)
+    reset_date = None
+    try:
+        from app.models.schemas import CollegeSettings
+        cs = db.query(CollegeSettings).filter(
+            CollegeSettings.study_year == student.study_year,
+            CollegeSettings.section == student.section
+        ).first()
+        reset_date = cs.attendance_reset_date if cs else None
+    except Exception:
+        db.rollback()
+    
     subject_stats = []
     
     for subject in subjects:
-        # Count total classes for this subject
-        total_classes = db.query(func.count(Class.id)).filter(
-            Class.subject_id == subject.id
-        ).scalar() or 0
+        # Count total classes for this subject (scoped to student's section)
+        total_q = db.query(func.count(Class.id)).filter(
+            Class.subject_id == subject.id,
+            Class.study_year == student.study_year,
+            Class.section == student.section
+        )
+        if reset_date:
+            total_q = total_q.filter(Class.date >= reset_date)
+        total_classes = total_q.scalar() or 0
         
         # Count classes attended by this student
-        attended_classes = db.query(func.count(Attendance.id)).join(
+        attended_q = db.query(func.count(Attendance.id)).join(
             Class, Attendance.class_id == Class.id
         ).filter(
             Attendance.student_id == student.id,
             Class.subject_id == subject.id
-        ).scalar() or 0
+        )
+        if reset_date:
+            attended_q = attended_q.filter(Class.date >= reset_date)
+        attended_classes = attended_q.scalar() or 0
         
         # Calculate percentage
         percentage = (attended_classes / total_classes * 100) if total_classes > 0 else 0.0
@@ -381,16 +401,36 @@ async def get_attendance_summary(college_id: str, db: Session = Depends(get_db),
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
     
+    # Look up mid-term attendance reset date (graceful if column not yet migrated)
+    reset_date = None
+    try:
+        from app.models.schemas import CollegeSettings
+        cs = db.query(CollegeSettings).filter(
+            CollegeSettings.study_year == student.study_year,
+            CollegeSettings.section == student.section
+        ).first()
+        reset_date = cs.attendance_reset_date if cs else None
+    except Exception:
+        db.rollback()
+    
     # Get total classes for student's year/section
-    total_classes = db.query(func.count(Class.id)).filter(
+    total_q = db.query(func.count(Class.id)).filter(
         Class.study_year == student.study_year,
         Class.section == student.section
-    ).scalar() or 0
+    )
+    if reset_date:
+        total_q = total_q.filter(Class.date >= reset_date)
+    total_classes = total_q.scalar() or 0
     
     # Get total attended
-    attended = db.query(func.count(Attendance.id)).filter(
+    attended_q = db.query(func.count(Attendance.id)).join(
+        Class, Attendance.class_id == Class.id
+    ).filter(
         Attendance.student_id == student.id
-    ).scalar() or 0
+    )
+    if reset_date:
+        attended_q = attended_q.filter(Class.date >= reset_date)
+    attended = attended_q.scalar() or 0
     
     overall_percentage = (attended / total_classes * 100) if total_classes > 0 else 0.0
     
@@ -461,7 +501,8 @@ async def get_student_marks(
             "marks": m.marks,
             "max_marks": m.max_marks,
             "percentage": round((m.marks / m.max_marks) * 100, 1) if m.max_marks else 0,
-            "remarks": m.remarks
+            "remarks": m.remarks,
+            "updated_at": m.updated_at.isoformat() if m.updated_at else (m.created_at.isoformat() if m.created_at else None)
         }
         
         if m.exam_type == "mid1":
@@ -469,11 +510,19 @@ async def get_student_marks(
         elif m.exam_type == "mid2":
             by_subject[s.id]["mid2"] = mark_data
     
+    # Find the latest update timestamp across all marks
+    latest_update = None
+    for m, s in results:
+        ts = m.updated_at or m.created_at
+        if ts and (latest_update is None or ts > latest_update):
+            latest_update = ts
+    
     return {
         "status": "success",
         "student_name": student.name,
         "college_id": student.college_id,
-        "marks_by_subject": list(by_subject.values())
+        "marks_by_subject": list(by_subject.values()),
+        "latest_update": latest_update.isoformat() if latest_update else None
     }
 
 
@@ -502,12 +551,23 @@ async def apply_leave(
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
     
-    # Find batch admin for this student's section and year
-    batch_admin = db.query(Teacher).filter(
-        Teacher.is_batch_admin == True,
-        Teacher.batch_admin_section == student.section,
-        Teacher.batch_admin_year == student.study_year
-    ).first()
+    # Find ALL batch admins for this student's section and year (supports multiple admins)
+    from app.models.schemas import BatchAdminAssignment
+    batch_admin_assignments = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.section == student.section,
+        BatchAdminAssignment.study_year == student.study_year
+    ).all()
+    batch_admins = [a.teacher for a in batch_admin_assignments]
+
+    # Fallback: if join table is empty, try legacy inline fields
+    if not batch_admins:
+        legacy_admin = db.query(Teacher).filter(
+            Teacher.is_batch_admin == True,
+            Teacher.batch_admin_section == student.section,
+            Teacher.batch_admin_year == student.study_year
+        ).first()
+        if legacy_admin:
+            batch_admins = [legacy_admin]
 
     # Handle certificate upload
     certificate_path = None
@@ -524,12 +584,15 @@ async def apply_leave(
         with open(certificate_path, "wb") as buffer:
             shutil.copyfileobj(certificate.file, buffer)
     
+    # Use first batch admin as primary (for backward-compat field)
+    primary_admin = batch_admins[0] if batch_admins else None
+
     leave_app = LeaveApplication(
         student_id=student.id,
         reason=reason,
         start_date=start_date,
         end_date=end_date,
-        batch_admin_id=batch_admin.id if batch_admin else None,
+        batch_admin_id=primary_admin.id if primary_admin else None,
         certificate_path=certificate_path
     )
     
@@ -537,8 +600,8 @@ async def apply_leave(
     db.commit()
     db.refresh(leave_app)
     
-    # Notify the batch admin about the new leave request
-    if batch_admin:
+    # Notify ALL batch admins about the new leave request
+    for admin in batch_admins:
         notification = Notification(
             title="📋 New Leave Application",
             message=f"{student.name} ({student.college_id.upper()}) has applied for leave from {start_date} to {end_date}. Reason: {reason[:100]}",
@@ -548,7 +611,8 @@ async def apply_leave(
             target_section=student.section,
         )
         db.add(notification)
-        db.commit()
+    db.commit()
+
     
     return {
         "status": "success",
@@ -579,6 +643,8 @@ async def get_leave_applications(college_id: str, db: Session = Depends(get_db),
                 "end_date": app.end_date,
                 "status": app.status,
                 "admin_remarks": app.admin_remarks,
+                "processed_by": app.batch_admin.name if app.batch_admin else None,
+                "processed_at": app.processed_at.isoformat() if app.processed_at else None,
                 "created_at": app.created_at.isoformat() if app.created_at else None
             }
             for app in applications
@@ -592,7 +658,7 @@ class FacultyRatingRequest(BaseModel):
     """Faculty rating request."""
     student_id: int
     class_id: int
-    teacher_id: int
+    teacher_id: Optional[int] = None
     rating: int  # 1-10
     comment: Optional[str] = None
 
@@ -600,6 +666,14 @@ class FacultyRatingRequest(BaseModel):
 @router.post("/rate-faculty")
 async def submit_faculty_rating(request: FacultyRatingRequest, db: Session = Depends(get_db), token: str = Depends(validate_token)):
     """Submit rating for faculty after attendance."""
+    # Look up teacher_id from class if not provided
+    teacher_id = request.teacher_id
+    if not teacher_id:
+        cls = db.query(Class).filter(Class.id == request.class_id).first()
+        if not cls:
+            raise HTTPException(status_code=404, detail="Class not found")
+        teacher_id = cls.teacher_id
+
     # Check if already rated
     existing = db.query(FacultyRating).filter(
         FacultyRating.student_id == request.student_id,
@@ -613,7 +687,7 @@ async def submit_faculty_rating(request: FacultyRatingRequest, db: Session = Dep
         raise HTTPException(status_code=400, detail="Rating must be between 1 and 10")
     
     rating = FacultyRating(
-        teacher_id=request.teacher_id,
+        teacher_id=teacher_id,
         student_id=request.student_id,
         class_id=request.class_id,
         rating=request.rating,
@@ -790,6 +864,19 @@ async def get_student_notifications(
     
     # Get notifications targeted at this student's year/section or "all"
     from sqlalchemy import or_
+    from app.models.schemas import DismissedNotification
+    from datetime import timedelta
+    
+    # Auto-cleanup: delete notifications older than 30 days
+    cutoff = datetime.utcnow() - timedelta(days=30)
+    db.query(Notification).filter(Notification.created_at < cutoff).delete(synchronize_session=False)
+    db.commit()
+    
+    # Subquery: notification IDs this student has dismissed
+    dismissed_ids = db.query(DismissedNotification.notification_id).filter(
+        DismissedNotification.student_id == student.id
+    ).subquery()
+    
     notifications = db.query(Notification).filter(
         or_(
             Notification.target_type == "all",
@@ -808,7 +895,8 @@ async def get_student_notifications(
                 (Notification.target_type == "year") &
                 (Notification.target_year == student.study_year)
             )
-        )
+        ),
+        ~Notification.id.in_(dismissed_ids)  # Exclude dismissed
     ).order_by(Notification.created_at.desc()).limit(50).all()
     
     return {
@@ -825,6 +913,37 @@ async def get_student_notifications(
             for n in notifications
         ]
     }
+
+
+@router.delete("/notifications/{college_id}/{notification_id}")
+async def dismiss_student_notification(
+    college_id: str,
+    notification_id: int,
+    db: Session = Depends(get_db),
+    token: str = Depends(validate_token)
+):
+    """Dismiss a notification for this student only (does not affect other students)."""
+    from app.models.schemas import DismissedNotification
+    
+    student = db.query(Student).filter(Student.college_id == college_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    
+    # Check if already dismissed
+    existing = db.query(DismissedNotification).filter(
+        DismissedNotification.student_id == student.id,
+        DismissedNotification.notification_id == notification_id
+    ).first()
+    
+    if not existing:
+        dismissal = DismissedNotification(
+            student_id=student.id,
+            notification_id=notification_id
+        )
+        db.add(dismissal)
+        db.commit()
+    
+    return {"status": "success", "message": "Notification dismissed"}
 
 
 class PushTokenRequest(BaseModel):

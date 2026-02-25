@@ -28,7 +28,7 @@ export const Storage = {
 
 // API Base URL - Change this for production
 // API Base URL - Change this for production
-export const BASE_URL = 'http://10.39.86.29:8000';
+export const BASE_URL = 'http://192.168.1.35:8000';
 export const API_BASE_URL = `${BASE_URL}/api`;
 
 const api = axios.create({
@@ -215,6 +215,14 @@ export const updateStudentPhoto = async (collegeId, photoData) => {
 export const getStudentNotifications = async (collegeId) => {
   const token = await getStudentToken();
   const response = await api.get(`/student/notifications/${collegeId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return response.data;
+};
+
+export const dismissStudentNotification = async (collegeId, notificationId) => {
+  const token = await getStudentToken();
+  const response = await api.delete(`/student/notifications/${collegeId}/${notificationId}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   return response.data;
@@ -617,13 +625,19 @@ export const getFacultyRatingsStats = async (filters = {}) => {
 };
 
 // Admin: Faculty Ratings (for Admin Portal)
-export const getAdminFacultyRatings = async () => {
-  const response = await api.get('/admin/faculty-ratings');
+export const getAdminFacultyRatings = async (filters = {}) => {
+  const params = {};
+  if (filters.branchId) params.branch_id = filters.branchId;
+  if (filters.studyYear) params.study_year = filters.studyYear;
+  const response = await api.get('/admin/faculty-ratings', { params });
   return response.data;
 };
 
-export const getAdminFacultyRatingsStats = async () => {
-  const response = await api.get('/admin/faculty-ratings/stats');
+export const getAdminFacultyRatingsStats = async (filters = {}) => {
+  const params = {};
+  if (filters.branchId) params.branch_id = filters.branchId;
+  if (filters.studyYear) params.study_year = filters.studyYear;
+  const response = await api.get('/admin/faculty-ratings/stats', { params });
   return response.data;
 };
 
@@ -749,9 +763,9 @@ export const getSections = async (branchId, year) => {
   return response.data;
 };
 
-export const getSectionAnalytics = async (branchId, year, section) => {
+export const getSectionAnalytics = async (branchId, year, section, period = 'all') => {
   const response = await api.get('/super-admin/section-analytics', {
-    params: { branch_id: branchId, study_year: year, section }
+    params: { branch_id: branchId, study_year: year, section, period }
   });
   return response.data;
 };
@@ -764,6 +778,14 @@ export const getStudentAnalytics = async (studentId) => {
 export const getSectionBatchAdmin = async (branchId, year, section) => {
   const response = await api.get('/super-admin/sections/batch-admin', {
     params: { branch_id: branchId, study_year: year, section }
+  });
+  return response.data; // { status, admins: [...], admin: {...} | null }
+};
+
+export const removeBatchAdmin = async (branchId, year, section, teacherId) => {
+  const response = await api.delete('/super-admin/sections/remove-batch-admin', {
+    params: { branch_id: branchId, study_year: year, section, teacher_id: teacherId },
+    headers: { 'X-Admin-Token': await Storage.getItemAsync(ADMIN_TOKEN_KEY) }
   });
   return response.data;
 };
@@ -942,6 +964,13 @@ export const getTeacherNotifications = async (teacherId, token) => {
   return response.data;
 };
 
+export const dismissTeacherNotification = async (teacherId, notificationId, token) => {
+  const response = await api.delete(`/teacher/notifications/${teacherId}/${notificationId}`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  return response.data;
+};
+
 export const updateTeacherPushToken = async (token, pushToken) => {
   const response = await api.put(`/teacher/push-token`, { token: pushToken }, {
     headers: { Authorization: `Bearer ${token}` }
@@ -1049,9 +1078,12 @@ export const getMySubjects = async (token) => {
 };
 
 // --- Attendance API ---
-export const getStudentsForAttendance = async (token, year, section, subjectId) => {
-  const response = await api.get('/teacher/students-for-marks', {
-    params: { study_year: year, section: section, subject_id: subjectId },
+export const getStudentsForAttendance = async (token, year, section, subjectIdOrBranchId, batch) => {
+  const params = { study_year: year, section: section };
+  if (subjectIdOrBranchId) params.branch_id = subjectIdOrBranchId;
+  if (batch) params.batch = batch;
+  const response = await api.get('/teacher/students-for-attendance', {
+    params,
     headers: { Authorization: `Bearer ${token}` }
   });
   return response.data;
@@ -1059,7 +1091,16 @@ export const getStudentsForAttendance = async (token, year, section, subjectId) 
 
 export const scanAttendance = async (token, data) => {
   const response = await api.post('/attendance/scan', data, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers: { Authorization: `Bearer ${token}` },
+    timeout: 120000, // 120s — image upload can be slow on poor networks
+  });
+  return response.data;
+};
+
+export const scanAttendanceBatch = async (token, data) => {
+  const response = await api.post('/attendance/scan-batch', data, {
+    headers: { Authorization: `Bearer ${token}` },
+    timeout: 300000, // 5 min — multiple images may take longer to upload
   });
   return response.data;
 };
@@ -1069,8 +1110,41 @@ export const getScanStatus = async (taskId) => {
   return response.data;
 };
 
+export const checkExistingAttendance = async (token, { period, date, section, study_year, batch }) => {
+  const params = { period, date, section, study_year };
+  if (batch) params.batch = batch;
+  const response = await api.get('/attendance/check-existing', {
+    params,
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  return response.data;
+};
+
 export const submitAttendance = async (token, data) => {
   const response = await api.post('/attendance/submit', data, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  return response.data;
+};
+
+export const notifyMarkPresent = async (token, studentId, period) => {
+  const response = await api.post('/attendance/notify-mark',
+    { student_id: studentId, period },
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return response.data;
+};
+
+export const assignStudentBatch = async (token, studentId, batch) => {
+  const response = await api.post('/teacher/batch-admin/assign-batch',
+    { student_id: studentId, batch },
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return response.data;
+};
+
+export const getAvailableBatches = async (token) => {
+  const response = await api.get('/teacher/batch-admin/available-batches', {
     headers: { Authorization: `Bearer ${token}` }
   });
   return response.data;
@@ -1194,6 +1268,22 @@ export const getSALeaveActions = async (filters = {}) => {
 export const getSABranches = async () => {
   const response = await api.get('/super-admin/branches', {
     headers: await saHeaders()
+  });
+  return response.data;
+};
+
+// --- Attendance Reset API ---
+export const resetAttendance = async (token, resetDate = null) => {
+  const response = await api.post('/teacher/batch-admin/reset-attendance',
+    { reset_date: resetDate },
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return response.data;
+};
+
+export const getAttendanceResetStatus = async (token) => {
+  const response = await api.get('/teacher/batch-admin/attendance-reset-status', {
+    headers: { Authorization: `Bearer ${token}` }
   });
   return response.data;
 };

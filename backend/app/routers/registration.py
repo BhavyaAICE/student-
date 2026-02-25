@@ -49,6 +49,23 @@ async def register_student(
         image_path = os.path.join(settings.DB_PATH, filename)
         save_base64_image(request.image, image_path)
         
+        # Compute face embedding for fast attendance matching
+        face_embedding_json = None
+        try:
+            from deepface import DeepFace
+            import json
+            embedding_objs = DeepFace.represent(
+                img_path=image_path,
+                model_name="ArcFace",
+                detector_backend="retinaface",
+                enforce_detection=False
+            )
+            if embedding_objs:
+                face_embedding_json = json.dumps(embedding_objs[0]["embedding"])
+                print(f"✅ Embedding computed for {request.college_id}")
+        except Exception as emb_err:
+            print(f"⚠️ Embedding computation failed for {request.college_id}: {emb_err}")
+        
         new_student = Student(
             roll_number=request.roll_no,
             name=request.name,
@@ -57,6 +74,7 @@ async def register_student(
             study_year=request.study_year,
             batch_year=request.batch_year,
             image_path=image_path,
+            face_embedding=face_embedding_json,
             registration_date=datetime.utcnow()
         )
         

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
     View,
     Text,
@@ -13,12 +13,29 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { colors, spacing, borderRadius, typography, shadows, glass } from '../../styles/theme';
+import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
+import { spacing } from '../../styles/theme';
 import { getDashboardStats } from '../../services/api';
-import { GlassCard, GradientCard, StatsCard } from '../../components/Cards';
 
 const { width } = Dimensions.get('window');
+
+// ─── Color Palette (matching PortalSelectScreen) ───
+const C = {
+    navyDeep: '#060e1a',
+    navyPrimary: '#0b1628',
+    navyCard: '#0d1a2d',
+    navyLighter: '#101f36',
+    navyBorder: '#162844',
+    steelBlue: '#3d6a9e',
+    steelLight: '#5a8ec4',
+    white: '#ffffff',
+    whiteMuted: '#c8d6e5',
+    whiteSubtle: '#8a9bb5',
+    accentLine: '#1e3a5f',
+    green: '#4ade80',
+    amber: '#d4a054',
+    red: '#c0504d',
+};
 
 const AdminDashboardScreen = ({ navigation }) => {
     const [stats, setStats] = useState(null);
@@ -26,9 +43,8 @@ const AdminDashboardScreen = ({ navigation }) => {
     const [refreshing, setRefreshing] = useState(false);
     const [expandedBranch, setExpandedBranch] = useState(null);
 
-    // Animations
     const fadeAnim = useRef(new Animated.Value(0)).current;
-    const slideAnim = useRef(new Animated.Value(50)).current;
+    const slideAnim = useRef(new Animated.Value(30)).current;
 
     const loadData = async () => {
         try {
@@ -36,7 +52,6 @@ const AdminDashboardScreen = ({ navigation }) => {
             setStats(response);
         } catch (error) {
             console.error('Error loading stats:', error);
-            // Default to zeros when API fails
             setStats({
                 total_students: 0,
                 total_teachers: 0,
@@ -57,18 +72,17 @@ const AdminDashboardScreen = ({ navigation }) => {
     useFocusEffect(
         useCallback(() => {
             loadData();
-            // Start animations
             Animated.parallel([
                 Animated.timing(fadeAnim, {
                     toValue: 1,
-                    duration: 800,
+                    duration: 700,
                     useNativeDriver: true,
                 }),
                 Animated.spring(slideAnim, {
                     toValue: 0,
                     friction: 8,
                     useNativeDriver: true,
-                })
+                }),
             ]).start();
         }, [])
     );
@@ -83,507 +97,645 @@ const AdminDashboardScreen = ({ navigation }) => {
     };
 
     const menuItems = [
-        { id: 'branches', icon: '🏛️', title: 'Branches', subtitle: 'Manage Depts', gradient: ['#F59E0B', '#D97706'], screen: 'ManageBranches' },
-        { id: 'sections', icon: '📋', title: 'Sections', subtitle: 'Class Divisions', gradient: ['#3B82F6', '#2563EB'], screen: 'ManageSections' },
-        { id: 'subjects', icon: '📚', title: 'Subjects', subtitle: 'Course Curriculum', gradient: ['#10B981', '#059669'], screen: 'ManageSubjects' },
-        { id: 'teachers', icon: '👨‍🏫', title: 'Teachers', subtitle: 'Faculty List', gradient: ['#8B5CF6', '#7C3AED'], screen: 'ManageTeachers' },
-        { id: 'students', icon: '🎓', title: 'Students', subtitle: 'Student Directory', gradient: ['#EC4899', '#DB2777'], screen: 'ManageStudents' },
-        { id: 'timetable', icon: '📅', title: 'Timetable', subtitle: 'Schedule Classes', gradient: ['#6366F1', '#4F46E5'], screen: 'ManageTimetable' },
-        { id: 'notifications', icon: '📢', title: 'Notices', subtitle: 'Send Updates', gradient: ['#06B6D4', '#0891B2'], screen: 'SendNotifications' },
-        { id: 'debarred', icon: '⚠️', title: 'Debarred', subtitle: 'Low Attendance', gradient: ['#EF4444', '#DC2626'], screen: 'DebarredList' },
-        { id: 'ratings', icon: '⭐', title: 'Ratings', subtitle: 'Faculty Feedback', gradient: ['#FCD34D', '#F59E0B'], screen: 'FacultyRatings' },
-        { id: 'allocation', icon: '🔄', title: 'Rollover', subtitle: 'Transfer Students', gradient: ['#14B8A6', '#0D9488'], screen: 'BranchAllocation' },
-        { id: 'leavelog', icon: '📋', title: 'Leave Log', subtitle: 'Leave Records', gradient: ['#A78BFA', '#7C3AED'], screen: 'LeaveLog' },
-        { id: 'attendance', icon: '📊', title: 'Attendance', subtitle: 'Overview Stats', gradient: ['#34D399', '#059669'], screen: 'AttendanceOverview' },
+        { id: 'branches', iconName: 'university', title: 'Branches', subtitle: 'Manage Depts', screen: 'ManageBranches' },
+        { id: 'sections', iconName: 'clipboard-list', title: 'Sections', subtitle: 'Class Divisions', screen: 'ManageSections' },
+        { id: 'subjects', iconName: 'book', title: 'Subjects', subtitle: 'Course Curriculum', screen: 'ManageSubjects' },
+        { id: 'teachers', iconName: 'chalkboard-teacher', title: 'Teachers', subtitle: 'Faculty List', screen: 'ManageTeachers' },
+        { id: 'students', iconName: 'user-graduate', title: 'Students', subtitle: 'Student Directory', screen: 'ManageStudents' },
+        { id: 'timetable', iconName: 'calendar-alt', title: 'Timetable', subtitle: 'Schedule Classes', screen: 'ManageTimetable' },
+        { id: 'notifications', iconName: 'bullhorn', title: 'Notices', subtitle: 'Send Updates', screen: 'SendNotifications' },
+        { id: 'debarred', iconName: 'exclamation-triangle', title: 'Debarred', subtitle: 'Low Attendance', screen: 'DebarredList' },
+        { id: 'ratings', iconName: 'star', title: 'Ratings', subtitle: 'Faculty Feedback', screen: 'FacultyRatings' },
+        { id: 'allocation', iconName: 'sync-alt', title: 'Rollover', subtitle: 'Transfer Students', screen: 'BranchAllocation' },
+        { id: 'leavelog', iconName: 'file-alt', title: 'Leave Log', subtitle: 'Leave Records', screen: 'LeaveLog' },
+        { id: 'attendance', iconName: 'chart-bar', title: 'Attendance', subtitle: 'Overview Stats', screen: 'AttendanceOverview' },
     ];
 
-    const renderHeader = () => (
-        <LinearGradient
-            colors={colors.adminGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.headerGradient}
-        >
-            <SafeAreaView>
-                <View style={styles.headerContent}>
-                    <View>
-                        <Text style={styles.greeting}>Welcome back,</Text>
-                        <Text style={styles.headerTitle}>Administrator</Text>
-                    </View>
-                    <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                        <Text style={styles.logoutIcon}>⏻</Text>
-                    </TouchableOpacity>
-                </View>
-
-                {/* Quick Stats Scroll */}
-                <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.quickStatsScroll}
-                >
-                    <View style={styles.quickStatItem}>
-                        <Text style={styles.quickStatValue}>{stats?.total_students || 0}</Text>
-                        <Text style={styles.quickStatLabel}>Students</Text>
-                    </View>
-                    <View style={styles.verticalDivider} />
-                    <View style={styles.quickStatItem}>
-                        <Text style={styles.quickStatValue}>{stats?.total_teachers || 0}</Text>
-                        <Text style={styles.quickStatLabel}>Teachers</Text>
-                    </View>
-                    <View style={styles.verticalDivider} />
-                    <View style={styles.quickStatItem}>
-                        <Text style={styles.quickStatValue}>{stats?.attendance_rate || 0}%</Text>
-                        <Text style={styles.quickStatLabel}>Avg Attendance</Text>
-                    </View>
-                    <View style={styles.verticalDivider} />
-                    <View style={styles.quickStatItem}>
-                        <Text style={styles.quickStatValue}>{stats?.total_branches || 0}</Text>
-                        <Text style={styles.quickStatLabel}>Branches</Text>
-                    </View>
-                    <View style={styles.verticalDivider} />
-                    <View style={styles.quickStatItem}>
-                        <Text style={styles.quickStatValue}>{stats?.total_sections || 0}</Text>
-                        <Text style={styles.quickStatLabel}>Sections</Text>
-                    </View>
-                </ScrollView>
-            </SafeAreaView>
-        </LinearGradient>
-    );
+    const quickStats = [
+        { label: 'Students', value: stats?.total_students || 0 },
+        { label: 'Teachers', value: stats?.total_teachers || 0 },
+        { label: 'Avg Attendance', value: `${stats?.attendance_rate || 0}%` },
+        { label: 'Branches', value: stats?.total_branches || 0 },
+        { label: 'Sections', value: stats?.total_sections || 0 },
+    ];
 
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={colors.admin} />
+                <ActivityIndicator size="large" color={C.steelBlue} />
             </View>
         );
     }
 
     return (
-        <View style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor={colors.admin} />
-            {renderHeader()}
+        <View style={styles.root}>
+            <StatusBar barStyle="light-content" backgroundColor={C.navyDeep} />
 
-            <Animated.ScrollView
-                style={[styles.scrollView, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}
-                contentContainerStyle={styles.scrollContent}
-                refreshControl={
-                    <RefreshControl
-                        refreshing={refreshing}
-                        onRefresh={onRefresh}
-                        tintColor={colors.admin}
-                        colors={[colors.admin]}
-                    />
-                }
-                showsVerticalScrollIndicator={false}
-            >
-                {/* Student Distribution - Branch & Section Stats */}
-                {stats?.branch_stats && stats.branch_stats.length > 0 && (
-                    <View style={{ marginHorizontal: spacing.lg, marginBottom: spacing.md }}>
-                        <Text style={styles.sectionTitle}>Student Distribution</Text>
-                        {stats.branch_stats.map((branch, index) => {
-                            const isExpanded = expandedBranch === index;
-                            return (
-                                <View key={index} style={{ marginBottom: 6 }}>
-                                    <TouchableOpacity
-                                        activeOpacity={0.7}
-                                        onPress={() => setExpandedBranch(isExpanded ? null : index)}
-                                        style={{
-                                            flexDirection: 'row',
-                                            alignItems: 'center',
-                                            backgroundColor: isExpanded ? colors.card : colors.surface,
-                                            paddingHorizontal: 14,
-                                            paddingVertical: 12,
-                                            borderRadius: isExpanded ? 14 : 12,
-                                            borderBottomLeftRadius: isExpanded ? 0 : 12,
-                                            borderBottomRightRadius: isExpanded ? 0 : 12,
-                                            borderWidth: 1,
-                                            borderColor: isExpanded ? colors.border : 'transparent',
-                                        }}
-                                    >
-                                        <LinearGradient
-                                            colors={['#F59E0B', '#D97706']}
-                                            style={{ width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center', marginRight: 12 }}
-                                        >
-                                            <Text style={{ color: '#fff', fontSize: 11, fontWeight: 'bold' }}>{branch.code}</Text>
-                                        </LinearGradient>
-                                        <View style={{ flex: 1 }}>
-                                            <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15 }}>{branch.branch}</Text>
-                                            <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 1 }}>
-                                                {branch.sections?.length || 0} sections
-                                            </Text>
-                                        </View>
-                                        <View style={{ backgroundColor: colors.admin + '25', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14 }}>
-                                            <Text style={{ color: colors.admin, fontSize: 16, fontWeight: 'bold' }}>{branch.count}</Text>
-                                        </View>
-                                        <Text style={{ color: colors.textMuted, marginLeft: 8, fontSize: 14 }}>{isExpanded ? '▲' : '▼'}</Text>
-                                    </TouchableOpacity>
-                                    {isExpanded && branch.sections && branch.sections.length > 0 && (
-                                        <View style={{
-                                            backgroundColor: colors.card,
-                                            borderBottomLeftRadius: 14,
-                                            borderBottomRightRadius: 14,
-                                            borderWidth: 1,
-                                            borderTopWidth: 0,
-                                            borderColor: colors.border,
-                                            paddingHorizontal: 14,
-                                            paddingVertical: 8,
-                                        }}>
-                                            {branch.sections.map((sec, sIdx) => (
-                                                <View key={sIdx} style={{
-                                                    flexDirection: 'row',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    paddingVertical: 8,
-                                                    borderBottomWidth: sIdx < branch.sections.length - 1 ? 1 : 0,
-                                                    borderBottomColor: colors.border,
-                                                }}>
-                                                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.admin, marginRight: 10 }} />
-                                                        <Text style={{ color: colors.text, fontSize: 13, fontWeight: '500' }}>
-                                                            {sec.year} — Section {sec.section}
-                                                        </Text>
-                                                    </View>
-                                                    <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{sec.count}</Text>
-                                                </View>
-                                            ))}
-                                        </View>
-                                    )}
-                                    {isExpanded && (!branch.sections || branch.sections.length === 0) && (
-                                        <View style={{
-                                            backgroundColor: colors.card,
-                                            borderBottomLeftRadius: 14,
-                                            borderBottomRightRadius: 14,
-                                            borderWidth: 1,
-                                            borderTopWidth: 0,
-                                            borderColor: colors.border,
-                                            paddingHorizontal: 14,
-                                            paddingVertical: 10,
-                                        }}>
-                                            <Text style={{ color: colors.textMuted, fontSize: 12, fontStyle: 'italic', textAlign: 'center' }}>No sections yet</Text>
-                                        </View>
-                                    )}
-                                </View>
-                            );
-                        })}
-                    </View>
-                )}
+            <SafeAreaView style={styles.container}>
+                {/* Top accent */}
+                <View style={styles.topAccent} />
 
-                {/* Leave Stats Section */}
-                <View style={{ marginHorizontal: spacing.lg, marginBottom: spacing.md }}>
-                    <Text style={styles.sectionTitle}>Leave Statistics</Text>
-                    <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('LeaveLog')}>
-                        <View style={{
-                            flexDirection: 'row',
-                            gap: 8,
-                        }}>
-                            <View style={{
-                                flex: 1, backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                                borderRadius: 14, padding: 14, alignItems: 'center',
-                                borderWidth: 1, borderColor: 'rgba(245, 158, 11, 0.25)',
-                            }}>
-                                <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#F59E0B' }}>
-                                    {stats?.pending_leaves || 0}
-                                </Text>
-                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, fontWeight: '600' }}>Pending</Text>
-                            </View>
-                            <View style={{
-                                flex: 1, backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                                borderRadius: 14, padding: 14, alignItems: 'center',
-                                borderWidth: 1, borderColor: 'rgba(16, 185, 129, 0.25)',
-                            }}>
-                                <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#10B981' }}>
-                                    {stats?.approved_leaves || 0}
-                                </Text>
-                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, fontWeight: '600' }}>Approved</Text>
-                            </View>
-                            <View style={{
-                                flex: 1, backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                                borderRadius: 14, padding: 14, alignItems: 'center',
-                                borderWidth: 1, borderColor: 'rgba(239, 68, 68, 0.25)',
-                            }}>
-                                <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#EF4444' }}>
-                                    {stats?.rejected_leaves || 0}
-                                </Text>
-                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, fontWeight: '600' }}>Rejected</Text>
-                            </View>
+                {/* Header */}
+                <View style={styles.header}>
+                    <View style={styles.headerLeft}>
+                        <View>
+                            <Text style={styles.greeting}>Welcome back,</Text>
+                            <Text style={styles.headerTitle}>Administrator</Text>
                         </View>
+                    </View>
+                    <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+                        <Ionicons name="power" size={16} color={C.whiteMuted} />
                     </TouchableOpacity>
                 </View>
 
-                {/* Alerts Section */}
-                {(stats?.pending_leaves > 0 || stats?.debarred_students > 0) && (
-                    <View style={styles.alertSection}>
-                        <Text style={styles.sectionTitle}>Attention Needed</Text>
-
-                        {stats?.pending_leaves > 0 && (
-                            <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('LeaveLog')}>
-                                <GradientCard style={styles.alertCard} gradient={['rgba(245, 158, 11, 0.15)', 'rgba(245, 158, 11, 0.05)']}>
-                                    <View style={[styles.alertIcon, { backgroundColor: 'rgba(245, 158, 11, 0.2)' }]}>
-                                        <Text>📝</Text>
-                                    </View>
-                                    <View style={styles.alertContent}>
-                                        <Text style={[styles.alertTitle, { color: colors.warning }]}>Pending Leaves</Text>
-                                        <Text style={styles.alertDesc}>{stats.pending_leaves} applications waiting</Text>
-                                    </View>
-                                    <Text style={styles.arrow}>→</Text>
-                                </GradientCard>
-                            </TouchableOpacity>
-                        )}
-
-                        {stats?.debarred_students > 0 && (
-                            <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('DebarredList')}>
-                                <GradientCard style={styles.alertCard} gradient={['rgba(239, 68, 68, 0.15)', 'rgba(239, 68, 68, 0.05)']}>
-                                    <View style={[styles.alertIcon, { backgroundColor: 'rgba(239, 68, 68, 0.2)' }]}>
-                                        <Text>⚠️</Text>
-                                    </View>
-                                    <View style={styles.alertContent}>
-                                        <Text style={[styles.alertTitle, { color: colors.error }]}>Debarred List</Text>
-                                        <Text style={styles.alertDesc}>{stats.debarred_students} students below 75%</Text>
-                                    </View>
-                                    <Text style={styles.arrow}>→</Text>
-                                </GradientCard>
-                            </TouchableOpacity>
-                        )}
-                    </View>
-                )}
-
-                {/* Management Grid */}
-                <Text style={styles.sectionTitle}>Control Center</Text>
-                <View style={styles.gridContainer}>
-                    {menuItems.map((item, index) => (
-                        <TouchableOpacity
-                            key={item.id}
-                            style={styles.gridItem}
-                            onPress={() => navigation.navigate(item.screen)}
-                            activeOpacity={0.7}
-                        >
-                            <GlassCard variant="light" style={styles.menuCard}>
-                                <LinearGradient
-                                    colors={item.gradient}
-                                    style={styles.menuIconContainer}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                >
-                                    <Text style={styles.menuEmoji}>{item.icon}</Text>
-                                </LinearGradient>
-                                <Text style={styles.menuTitle}>{item.title}</Text>
-                                <Text style={styles.menuSubtitle}>{item.subtitle}</Text>
-                            </GlassCard>
-                        </TouchableOpacity>
-                    ))}
+                {/* Quick Stats Bar */}
+                <View style={styles.statsBar}>
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.statsBarContent}
+                    >
+                        {quickStats.map((stat, index) => (
+                            <React.Fragment key={stat.label}>
+                                {index > 0 && <View style={styles.statDivider} />}
+                                <View style={styles.statItem}>
+                                    <Text style={styles.statValue}>{stat.value}</Text>
+                                    <Text style={styles.statLabel}>{stat.label}</Text>
+                                </View>
+                            </React.Fragment>
+                        ))}
+                    </ScrollView>
                 </View>
 
-                {/* System Health */}
-                <Text style={styles.sectionTitle}>System Status</Text>
-                <GlassCard style={styles.systemCard}>
-                    <View style={styles.systemRow}>
-                        <View style={styles.statusDot} />
-                        <Text style={styles.systemText}>Database active</Text>
-                        <Text style={styles.systemValue}>Latency: 45ms</Text>
-                    </View>
-                    <View style={[styles.systemRow, { marginTop: spacing.sm }]}>
-                        <View style={styles.statusDot} />
-                        <Text style={styles.systemText}>API Server</Text>
-                        <Text style={styles.systemValue}>v1.0.4 Online</Text>
-                    </View>
-                </GlassCard>
+                <Animated.ScrollView
+                    style={[styles.scrollView, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}
+                    contentContainerStyle={styles.scrollContent}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={refreshing}
+                            onRefresh={onRefresh}
+                            tintColor={C.steelBlue}
+                            colors={[C.steelBlue]}
+                        />
+                    }
+                    showsVerticalScrollIndicator={false}
+                >
+                    {/* Student Distribution */}
+                    {stats?.branch_stats && stats.branch_stats.length > 0 && (
+                        <View style={styles.section}>
+                            <SectionLabel text="Student Distribution" />
+                            {stats.branch_stats.map((branch, index) => {
+                                const isExpanded = expandedBranch === index;
+                                return (
+                                    <View key={index} style={{ marginBottom: 6 }}>
+                                        <TouchableOpacity
+                                            activeOpacity={0.7}
+                                            onPress={() => setExpandedBranch(isExpanded ? null : index)}
+                                            style={[
+                                                styles.branchRow,
+                                                isExpanded && styles.branchRowExpanded,
+                                            ]}
+                                        >
+                                            <View style={styles.branchBadge}>
+                                                <Text style={styles.branchCode}>{branch.code}</Text>
+                                            </View>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={styles.branchName}>{branch.branch}</Text>
+                                                <Text style={styles.branchMeta}>
+                                                    {branch.sections?.length || 0} sections
+                                                </Text>
+                                            </View>
+                                            <View style={styles.branchCount}>
+                                                <Text style={styles.branchCountText}>{branch.count}</Text>
+                                            </View>
+                                            <Ionicons
+                                                name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                                                size={14}
+                                                color={C.whiteSubtle}
+                                                style={{ marginLeft: 8 }}
+                                            />
+                                        </TouchableOpacity>
+                                        {isExpanded && branch.sections && branch.sections.length > 0 && (
+                                            <View style={styles.branchExpanded}>
+                                                {branch.sections.map((sec, sIdx) => (
+                                                    <View
+                                                        key={sIdx}
+                                                        style={[
+                                                            styles.sectionRow,
+                                                            sIdx < branch.sections.length - 1 && styles.sectionRowBorder,
+                                                        ]}
+                                                    >
+                                                        <View style={styles.sectionDot} />
+                                                        <Text style={styles.sectionText}>
+                                                            {sec.year} — Section {sec.section}
+                                                        </Text>
+                                                        <Text style={styles.sectionCount}>{sec.count}</Text>
+                                                    </View>
+                                                ))}
+                                            </View>
+                                        )}
+                                        {isExpanded && (!branch.sections || branch.sections.length === 0) && (
+                                            <View style={styles.branchExpanded}>
+                                                <Text style={styles.emptyText}>No sections yet</Text>
+                                            </View>
+                                        )}
+                                    </View>
+                                );
+                            })}
+                        </View>
+                    )}
 
-                <View style={styles.footer} />
-            </Animated.ScrollView>
+                    {/* Leave Statistics */}
+                    <View style={styles.section}>
+                        <SectionLabel text="Leave Statistics" />
+                        <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('LeaveLog')}>
+                            <View style={styles.leaveRow}>
+                                <LeaveStatCard
+                                    value={stats?.pending_leaves || 0}
+                                    label="Pending"
+                                    color={C.amber}
+                                />
+                                <LeaveStatCard
+                                    value={stats?.approved_leaves || 0}
+                                    label="Approved"
+                                    color={C.green}
+                                />
+                                <LeaveStatCard
+                                    value={stats?.rejected_leaves || 0}
+                                    label="Rejected"
+                                    color={C.red}
+                                />
+                            </View>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Attention Needed */}
+                    {(stats?.pending_leaves > 0 || stats?.debarred_students > 0) && (
+                        <View style={styles.section}>
+                            <SectionLabel text="Attention Needed" />
+
+                            {stats?.pending_leaves > 0 && (
+                                <TouchableOpacity
+                                    activeOpacity={0.8}
+                                    onPress={() => navigation.navigate('LeaveLog')}
+                                >
+                                    <View style={styles.alertCard}>
+                                        <View style={[styles.alertIcon, { backgroundColor: 'rgba(212, 160, 84, 0.12)' }]}>
+                                            <FontAwesome5 name="file-signature" size={14} color={C.amber} />
+                                        </View>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={[styles.alertTitle, { color: C.amber }]}>Pending Leaves</Text>
+                                            <Text style={styles.alertDesc}>{stats.pending_leaves} applications waiting</Text>
+                                        </View>
+                                        <Ionicons name="arrow-forward" size={14} color={C.whiteSubtle} />
+                                    </View>
+                                </TouchableOpacity>
+                            )}
+
+                            {stats?.debarred_students > 0 && (
+                                <TouchableOpacity
+                                    activeOpacity={0.8}
+                                    onPress={() => navigation.navigate('DebarredList')}
+                                >
+                                    <View style={styles.alertCard}>
+                                        <View style={[styles.alertIcon, { backgroundColor: 'rgba(192, 80, 77, 0.12)' }]}>
+                                            <FontAwesome5 name="exclamation-triangle" size={14} color={C.red} />
+                                        </View>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={[styles.alertTitle, { color: C.red }]}>Debarred List</Text>
+                                            <Text style={styles.alertDesc}>{stats.debarred_students} students below 75%</Text>
+                                        </View>
+                                        <Ionicons name="arrow-forward" size={14} color={C.whiteSubtle} />
+                                    </View>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                    )}
+
+                    {/* Control Center */}
+                    <View style={styles.section}>
+                        <SectionLabel text="Control Center" />
+                        <View style={styles.gridContainer}>
+                            {menuItems.map((item) => (
+                                <TouchableOpacity
+                                    key={item.id}
+                                    style={styles.gridItem}
+                                    onPress={() => navigation.navigate(item.screen)}
+                                    activeOpacity={0.7}
+                                >
+                                    <View style={styles.menuCard}>
+                                        <View style={styles.menuIconBox}>
+                                            <FontAwesome5 name={item.iconName} size={16} color={C.whiteMuted} />
+                                        </View>
+                                        <Text style={styles.menuTitle}>{item.title}</Text>
+                                        <Text style={styles.menuSubtitle}>{item.subtitle}</Text>
+                                    </View>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    </View>
+
+                    {/* System Status */}
+                    <View style={styles.section}>
+                        <SectionLabel text="System Status" />
+                        <View style={styles.systemCard}>
+                            <View style={styles.systemRow}>
+                                <View style={styles.statusDot} />
+                                <Text style={styles.systemText}>Database active</Text>
+                                <Text style={styles.systemValue}>Latency: 45ms</Text>
+                            </View>
+                            <View style={styles.systemDivider} />
+                            <View style={styles.systemRow}>
+                                <View style={styles.statusDot} />
+                                <Text style={styles.systemText}>API Server</Text>
+                                <Text style={styles.systemValue}>v1.0.4 Online</Text>
+                            </View>
+                        </View>
+                    </View>
+
+                    <View style={{ height: 80 }} />
+                </Animated.ScrollView>
+            </SafeAreaView>
         </View>
     );
 };
 
+// ─── Shared Sub-components ───
+
+const SectionLabel = ({ text }) => (
+    <View style={styles.sectionLabel}>
+        <View style={styles.sectionLabelLine} />
+        <Text style={styles.sectionLabelText}>{text.toUpperCase()}</Text>
+        <View style={styles.sectionLabelLine} />
+    </View>
+);
+
+const LeaveStatCard = ({ value, label, color }) => (
+    <View style={[styles.leaveCard, { borderColor: `${color}20` }]}>
+        <Text style={[styles.leaveValue, { color }]}>{value}</Text>
+        <Text style={styles.leaveLabel}>{label}</Text>
+    </View>
+);
+
+// ─── Styles ───
 const styles = StyleSheet.create({
+    root: {
+        flex: 1,
+        backgroundColor: C.navyDeep,
+    },
     container: {
         flex: 1,
-        backgroundColor: colors.background,
     },
     loadingContainer: {
         flex: 1,
-        backgroundColor: colors.background,
+        backgroundColor: C.navyDeep,
         justifyContent: 'center',
         alignItems: 'center',
     },
-    headerGradient: {
-        paddingTop: StatusBar.currentHeight || 40,
-        paddingBottom: spacing.lg,
-        borderBottomLeftRadius: borderRadius.xxl,
-        borderBottomRightRadius: borderRadius.xxl,
-        ...shadows.lg,
+
+    // Top accent
+    topAccent: {
+        height: 2.5,
+        backgroundColor: C.steelBlue,
+        opacity: 0.6,
     },
-    headerContent: {
+
+    // Header
+    header: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: spacing.lg,
-        marginBottom: spacing.xl,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: C.navyBorder,
+        backgroundColor: 'rgba(6, 14, 26, 0.92)',
+    },
+    headerLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
     },
     greeting: {
-        color: 'rgba(255,255,255,0.8)',
-        fontSize: 14,
-        fontWeight: '600',
+        color: C.whiteSubtle,
+        fontSize: 12,
+        fontWeight: '400',
+        letterSpacing: 0.3,
     },
     headerTitle: {
-        color: '#FFFFFF',
-        fontSize: 28,
-        fontWeight: '800',
-        letterSpacing: -0.5,
-    },
-    logoutButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.3)',
-    },
-    logoutIcon: {
-        color: '#FFFFFF',
-        fontSize: 18,
-    },
-    quickStatsScroll: {
-        paddingHorizontal: spacing.lg,
-        paddingBottom: spacing.sm,
-    },
-    quickStatItem: {
-        alignItems: 'center',
-        paddingHorizontal: spacing.md,
-    },
-    quickStatValue: {
-        color: '#FFFFFF',
-        fontSize: 24,
-        fontWeight: 'bold',
-    },
-    quickStatLabel: {
-        color: 'rgba(255,255,255,0.7)',
-        fontSize: 12,
+        color: C.white,
+        fontSize: 22,
+        fontWeight: '700',
+        letterSpacing: -0.3,
         marginTop: 2,
     },
-    verticalDivider: {
-        width: 1,
-        height: 30,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        marginHorizontal: spacing.sm,
+    logoutBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
+
+    // Stats Bar
+    statsBar: {
+        borderBottomWidth: 1,
+        borderBottomColor: C.navyBorder,
+        backgroundColor: C.navyPrimary,
+    },
+    statsBarContent: {
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+    },
+    statItem: {
+        alignItems: 'center',
+        paddingHorizontal: 14,
+    },
+    statValue: {
+        color: C.white,
+        fontSize: 20,
+        fontWeight: '700',
+    },
+    statLabel: {
+        color: C.whiteSubtle,
+        fontSize: 10,
+        marginTop: 2,
+        letterSpacing: 0.3,
+    },
+    statDivider: {
+        width: 1,
+        height: 28,
+        backgroundColor: C.navyBorder,
+    },
+
+    // Scroll
     scrollView: {
         flex: 1,
-        marginTop: -20,
     },
     scrollContent: {
-        paddingHorizontal: spacing.lg,
-        paddingTop: spacing.lg,
+        paddingTop: 8,
     },
-    sectionTitle: {
-        color: colors.text,
-        fontSize: 18,
+
+    // Section
+    section: {
+        paddingHorizontal: 20,
+        marginBottom: 8,
+    },
+
+    // Section Label (matching portal screen divider style)
+    sectionLabel: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 16,
+        marginBottom: 14,
+    },
+    sectionLabelLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: C.navyBorder,
+    },
+    sectionLabelText: {
+        fontSize: 9,
+        color: C.whiteSubtle,
+        fontWeight: '600',
+        letterSpacing: 3,
+        marginHorizontal: 14,
+    },
+
+    // Branch Distribution
+    branchRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: C.navyCard,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+    },
+    branchRowExpanded: {
+        borderBottomLeftRadius: 0,
+        borderBottomRightRadius: 0,
+        borderColor: C.accentLine,
+    },
+    branchBadge: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        backgroundColor: C.navyLighter,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+    branchCode: {
+        color: C.whiteMuted,
+        fontSize: 10,
         fontWeight: '700',
-        marginBottom: spacing.md,
-        marginTop: spacing.md,
-        marginLeft: 4,
+        letterSpacing: 0.5,
     },
-    alertSection: {
-        marginBottom: spacing.lg,
+    branchName: {
+        color: C.white,
+        fontWeight: '700',
+        fontSize: 14,
     },
+    branchMeta: {
+        color: C.whiteSubtle,
+        fontSize: 11,
+        marginTop: 1,
+    },
+    branchCount: {
+        backgroundColor: 'rgba(61, 106, 158, 0.12)',
+        paddingHorizontal: 12,
+        paddingVertical: 4,
+        borderRadius: 12,
+    },
+    branchCountText: {
+        color: C.steelLight,
+        fontSize: 15,
+        fontWeight: '700',
+    },
+    branchExpanded: {
+        backgroundColor: C.navyCard,
+        borderBottomLeftRadius: 12,
+        borderBottomRightRadius: 12,
+        borderWidth: 1,
+        borderTopWidth: 0,
+        borderColor: C.accentLine,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    sectionRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 8,
+    },
+    sectionRowBorder: {
+        borderBottomWidth: 1,
+        borderBottomColor: C.navyBorder,
+    },
+    sectionDot: {
+        width: 5,
+        height: 5,
+        borderRadius: 2.5,
+        backgroundColor: C.steelBlue,
+        marginRight: 10,
+    },
+    sectionText: {
+        color: C.whiteMuted,
+        fontSize: 13,
+        fontWeight: '500',
+        flex: 1,
+    },
+    sectionCount: {
+        color: C.white,
+        fontSize: 14,
+        fontWeight: '700',
+    },
+    emptyText: {
+        color: C.whiteSubtle,
+        fontSize: 12,
+        fontStyle: 'italic',
+        textAlign: 'center',
+        paddingVertical: 4,
+    },
+
+    // Leave Statistics
+    leaveRow: {
+        flexDirection: 'row',
+        gap: 8,
+    },
+    leaveCard: {
+        flex: 1,
+        backgroundColor: C.navyCard,
+        borderRadius: 12,
+        padding: 14,
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+    },
+    leaveValue: {
+        fontSize: 26,
+        fontWeight: '700',
+    },
+    leaveLabel: {
+        fontSize: 10,
+        color: C.whiteSubtle,
+        marginTop: 3,
+        fontWeight: '500',
+        letterSpacing: 0.3,
+    },
+
+    // Alert Cards
     alertCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        padding: spacing.md,
-        marginBottom: spacing.sm,
+        backgroundColor: C.navyCard,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.05)',
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        padding: 14,
+        marginBottom: 8,
     },
     alertIcon: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
+        width: 36,
+        height: 36,
+        borderRadius: 10,
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: spacing.md,
-    },
-    alertContent: {
-        flex: 1,
+        marginRight: 12,
     },
     alertTitle: {
         fontWeight: '700',
-        fontSize: 16,
+        fontSize: 14,
     },
     alertDesc: {
-        color: colors.textSecondary,
-        fontSize: 12,
+        color: C.whiteSubtle,
+        fontSize: 11,
         marginTop: 2,
     },
-    arrow: {
-        color: colors.textMuted,
-        fontSize: 18,
-    },
+
+    // Control Center Grid
     gridContainer: {
         flexDirection: 'row',
         flexWrap: 'wrap',
-        justifyContent: 'space-between',
+        gap: 10,
     },
     gridItem: {
-        width: '48%',
-        marginBottom: spacing.md,
+        width: (width - 40 - 20) / 3,
     },
     menuCard: {
-        padding: spacing.md,
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        padding: 14,
         alignItems: 'center',
-        height: 140,
         justifyContent: 'center',
+        minHeight: 105,
     },
-    menuIconContainer: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
+    menuIconBox: {
+        width: 38,
+        height: 38,
+        borderRadius: 10,
+        backgroundColor: C.navyLighter,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
         justifyContent: 'center',
         alignItems: 'center',
-        marginBottom: spacing.md,
-        ...shadows.md,
-    },
-    menuEmoji: {
-        fontSize: 24,
+        marginBottom: 10,
     },
     menuTitle: {
-        color: colors.text,
-        fontWeight: 'bold',
-        fontSize: 14,
+        color: C.white,
+        fontWeight: '600',
+        fontSize: 12,
         textAlign: 'center',
     },
     menuSubtitle: {
-        color: colors.textSecondary,
-        fontSize: 10,
+        color: C.whiteSubtle,
+        fontSize: 9,
         textAlign: 'center',
         marginTop: 2,
+        letterSpacing: 0.2,
     },
+
+    // System Status
     systemCard: {
-        padding: spacing.md,
+        backgroundColor: C.navyCard,
+        borderWidth: 1,
+        borderColor: C.navyBorder,
+        borderRadius: 12,
+        padding: 14,
     },
     systemRow: {
         flexDirection: 'row',
         alignItems: 'center',
     },
+    systemDivider: {
+        height: 1,
+        backgroundColor: C.navyBorder,
+        marginVertical: 10,
+    },
     statusDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: colors.success,
-        marginRight: spacing.md,
+        width: 7,
+        height: 7,
+        borderRadius: 3.5,
+        backgroundColor: C.green,
+        marginRight: 10,
     },
     systemText: {
-        color: colors.text,
-        fontSize: 14,
+        color: C.whiteMuted,
+        fontSize: 13,
         flex: 1,
     },
     systemValue: {
-        color: colors.textMuted,
-        fontSize: 12,
+        color: C.whiteSubtle,
+        fontSize: 11,
         fontFamily: 'monospace',
-    },
-    footer: {
-        height: 100,
     },
 });
 

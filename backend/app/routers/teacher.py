@@ -1,5 +1,5 @@
 """Teacher portal routes - Profile, assignments, materials, class stats."""
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from pydantic import BaseModel
@@ -13,7 +13,7 @@ from app.dependencies import validate_token
 from app.models.schemas import (
     Teacher, AuthToken, Subject, SubjectTeacher, Class, 
     Assignment, StudyMaterial, Attendance, Student, Marks, Notification, Branch,
-    TimetableEntry
+    TimetableEntry, DismissedNotification, AssignmentSubmission
 )
 from app.config import settings
 
@@ -759,6 +759,50 @@ async def get_students_for_marks(
     }
 
 
+@router.get("/students-for-attendance")
+async def get_students_for_attendance(
+    study_year: str,
+    section: str,
+    branch_id: Optional[int] = None,
+    batch: Optional[str] = None,
+    token: str = Depends(validate_token),
+    db: Session = Depends(get_db)
+):
+    """Get list of students for attendance marking. Does not require subject_id."""
+    teacher = get_teacher_from_token(db, token)
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher profile not found")
+
+    query = db.query(Student).filter(
+        Student.study_year == study_year
+    )
+
+    if section and section not in ("", "null", "None", "none"):
+        query = query.filter(Student.section == section)
+
+    if branch_id:
+        query = query.filter(Student.branch_id == branch_id)
+
+    if batch and batch not in ("", "all"):
+        query = query.filter(Student.batch == batch)
+
+    students = query.order_by(Student.name).all()
+
+    return {
+        "status": "success",
+        "students": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "college_id": s.college_id,
+                "roll_number": s.roll_number,
+                "batch": s.batch,
+            }
+            for s in students
+        ]
+    }
+
+
 @router.post("/marks")
 async def upload_single_mark(
     student_id: int = Form(...),
@@ -988,7 +1032,8 @@ async def get_today_classes(
             "study_year": entry.study_year,
             "subject_id": subject.id,
             "period": subject.name, # Usually subject name is used as period name
-            "branch_id": subject.branch_id
+            "branch_id": subject.branch_id,
+            "batch": entry.batch  # NULL = all students, "A1"/"A2" = specific sub-batch
         }
         for entry, slot, subject in entries
     ]
@@ -1063,44 +1108,7 @@ async def get_teacher_timetable_version(
         "status": "success",
         "version": max_version
     }
-    
-    if not marks_list:
-        return {"status": "success", "statistics": None, "message": "No marks found"}
-    
-    all_marks = [m.marks for m in marks_list]
-    max_marks = marks_list[0].max_marks if marks_list else 30
-    
-    # Calculate stats
-    avg = sum(all_marks) / len(all_marks)
-    highest = max(all_marks)
-    lowest = min(all_marks)
-    passed = len([m for m in all_marks if m >= (max_marks * 0.4)])  # 40% passing
-    failed = len(all_marks) - passed
-    
-    # Grade distribution
-    grades = {"A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
-    for m in all_marks:
-        pct = (m / max_marks) * 100
-        if pct >= 90: grades["A"] += 1
-        elif pct >= 75: grades["B"] += 1
-        elif pct >= 60: grades["C"] += 1
-        elif pct >= 40: grades["D"] += 1
-        else: grades["F"] += 1
-    
-    return {
-        "status": "success",
-        "statistics": {
-            "total_students": len(all_marks),
-            "average": round(avg, 2),
-            "highest": highest,
-            "lowest": lowest,
-            "passed": passed,
-            "failed": failed,
-            "pass_percentage": round((passed / len(all_marks)) * 100, 1),
-            "max_marks": max_marks,
-            "grade_distribution": grades
-        }
-    }
+
 
 
 # ==================== Batch Admin Endpoints ====================
@@ -1130,9 +1138,174 @@ async def get_batch_admin_students(
                 "phone": s.phone,
                 "image_url": f"/database/{os.path.basename(s.image_path)}" if s.image_path else None,
                 "batch_year": s.batch_year,
+                "batch": s.batch,  # Sub-batch assignment (A1, A2, etc.)
             }
             for s in students
         ]
+    }
+
+
+@router.get("/batch-admin/available-batches")
+async def get_available_batches(
+    token: str = Depends(validate_token),
+    db: Session = Depends(get_db)
+):
+    """Get available sub-batch names from CollegeSettings for the batch admin's section."""
+    import json
+    from app.models.schemas import CollegeSettings, BatchAdminAssignment
+    
+    teacher = get_teacher_from_token(db, token)
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher not found")
+    
+    # Find section via BatchAdminAssignment (multi-admin aware) or fallback to legacy fields
+    assignment = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.teacher_id == teacher.id
+    ).first()
+    
+    if assignment:
+        study_year = assignment.study_year
+        section = assignment.section
+    elif teacher.is_batch_admin:
+        study_year = teacher.batch_admin_year
+        section = teacher.batch_admin_section
+    else:
+        return {"status": "success", "batches": []}
+    
+    settings = db.query(CollegeSettings).filter(
+        CollegeSettings.study_year == study_year,
+        CollegeSettings.section == section
+    ).first()
+    
+    batches = []
+    if settings and settings.batches:
+        try:
+            batches = json.loads(settings.batches)
+        except (json.JSONDecodeError, TypeError):
+            batches = []
+    
+    return {"status": "success", "batches": batches}
+
+
+@router.post("/batch-admin/reset-attendance")
+async def reset_attendance(
+    reset_date: str = Body(None, embed=True),  # Optional YYYY-MM-DD, defaults to today
+    token: str = Depends(validate_token),
+    db: Session = Depends(get_db)
+):
+    """
+    Mid-term attendance reset. Sets a cutoff date — all attendance percentage
+    calculations will only count classes FROM this date onward.
+    Old records are preserved in the DB but excluded from counting.
+    """
+    from app.models.schemas import CollegeSettings, BatchAdminAssignment
+    
+    teacher = get_teacher_from_token(db, token)
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher not found")
+    
+    # Find section via BatchAdminAssignment or legacy fields
+    assignment = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.teacher_id == teacher.id
+    ).first()
+    
+    if assignment:
+        study_year = assignment.study_year
+        section = assignment.section
+    elif teacher.is_batch_admin:
+        study_year = teacher.batch_admin_year
+        section = teacher.batch_admin_section
+    else:
+        raise HTTPException(status_code=403, detail="Only batch admins can reset attendance")
+    
+    settings = db.query(CollegeSettings).filter(
+        CollegeSettings.study_year == study_year,
+        CollegeSettings.section == section
+    ).first()
+    
+    if not settings:
+        raise HTTPException(status_code=404, detail="College settings not found for your section")
+    
+    # Use provided date or default to today
+    from datetime import datetime as dt
+    effective_date = reset_date or dt.now().strftime('%Y-%m-%d')
+    
+    settings.attendance_reset_date = effective_date
+    db.commit()
+    
+    return {
+        "status": "success",
+        "message": f"Attendance reset from {effective_date}. All percentages will now count from this date.",
+        "reset_date": effective_date,
+        "study_year": study_year,
+        "section": section
+    }
+
+
+@router.get("/batch-admin/attendance-reset-status")
+async def get_attendance_reset_status(
+    token: str = Depends(validate_token),
+    db: Session = Depends(get_db)
+):
+    """Check the current attendance reset date for the batch admin's section."""
+    from app.models.schemas import CollegeSettings, BatchAdminAssignment
+    
+    teacher = get_teacher_from_token(db, token)
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher not found")
+    
+    assignment = db.query(BatchAdminAssignment).filter(
+        BatchAdminAssignment.teacher_id == teacher.id
+    ).first()
+    
+    if assignment:
+        study_year = assignment.study_year
+        section = assignment.section
+    elif teacher.is_batch_admin:
+        study_year = teacher.batch_admin_year
+        section = teacher.batch_admin_section
+    else:
+        return {"status": "success", "reset_date": None}
+    
+    settings = db.query(CollegeSettings).filter(
+        CollegeSettings.study_year == study_year,
+        CollegeSettings.section == section
+    ).first()
+    
+    return {
+        "status": "success",
+        "reset_date": settings.attendance_reset_date if settings else None,
+        "study_year": study_year,
+        "section": section
+    }
+
+
+@router.post("/batch-admin/assign-batch")
+async def assign_student_batch(
+    student_id: int = Body(...),
+    batch: str = Body(None),  # NULL to unassign
+    token: str = Depends(validate_token),
+    db: Session = Depends(get_db)
+):
+    """Batch admin assigns a student to a sub-batch (e.g. A1, A2)."""
+    teacher = get_teacher_from_token(db, token)
+    if not teacher or not teacher.is_batch_admin:
+        raise HTTPException(status_code=403, detail="Only batch admins can assign batches")
+    
+    student = db.query(Student).filter(Student.id == student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    
+    # Verify batch admin has authority over this student's section
+    if student.study_year != teacher.batch_admin_year or student.section != teacher.batch_admin_section:
+        raise HTTPException(status_code=403, detail="You can only assign batches for your section")
+    
+    student.batch = batch
+    db.commit()
+    
+    return {
+        "status": "success",
+        "message": f"Student {student.name} assigned to batch {batch}" if batch else f"Student {student.name} batch cleared"
     }
 
 
@@ -1214,10 +1387,11 @@ async def batch_admin_delete_student(
     student_name = student.name
     student_college_id = student.college_id
 
-    # Delete related attendance records
+    # Delete related records that reference this student
+    db.query(DismissedNotification).filter(DismissedNotification.student_id == student_id).delete()
+    db.query(Notification).filter(Notification.target_student_id == student_id).delete()
+    db.query(AssignmentSubmission).filter(AssignmentSubmission.student_id == student_id).delete()
     db.query(Attendance).filter(Attendance.student_id == student_id).delete()
-
-    # Delete related marks
     db.query(Marks).filter(Marks.student_id == student_id).delete()
 
     # Delete student photo from disk
@@ -1558,8 +1732,22 @@ async def get_teacher_notifications(
             )
         )
     
+    # Subquery: notification IDs this teacher has dismissed
+    from app.models.schemas import DismissedNotification
+    from datetime import timedelta
+    
+    # Auto-cleanup: delete notifications older than 30 days
+    cutoff = datetime.utcnow() - timedelta(days=30)
+    db.query(Notification).filter(Notification.created_at < cutoff).delete(synchronize_session=False)
+    db.commit()
+    
+    dismissed_ids = db.query(DismissedNotification.notification_id).filter(
+        DismissedNotification.teacher_id == teacher.id
+    ).subquery()
+    
     notifications = db.query(Notification).filter(
-        or_(*filters)
+        or_(*filters),
+        ~Notification.id.in_(dismissed_ids)  # Exclude dismissed
     ).order_by(Notification.created_at.desc()).limit(50).all()
     
     return {
@@ -1577,6 +1765,36 @@ async def get_teacher_notifications(
         ]
     }
 
+
+@router.delete("/notifications/{teacher_id}/{notification_id}")
+async def dismiss_teacher_notification(
+    teacher_id: int,
+    notification_id: int,
+    db: Session = Depends(get_db),
+    token: str = Depends(validate_token)
+):
+    """Dismiss a notification for this teacher only (does not affect other teachers)."""
+    from app.models.schemas import DismissedNotification
+    
+    teacher = get_teacher_from_token(db, token)
+    if not teacher or teacher.id != teacher_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    
+    # Check if already dismissed
+    existing = db.query(DismissedNotification).filter(
+        DismissedNotification.teacher_id == teacher.id,
+        DismissedNotification.notification_id == notification_id
+    ).first()
+    
+    if not existing:
+        dismissal = DismissedNotification(
+            teacher_id=teacher.id,
+            notification_id=notification_id
+        )
+        db.add(dismissal)
+        db.commit()
+    
+    return {"status": "success", "message": "Notification dismissed"}
 
 class PushTokenRequest(BaseModel):
     token: str

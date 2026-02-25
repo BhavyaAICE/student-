@@ -35,7 +35,9 @@ class Student(Base):
     study_year = Column(String, nullable=False, index=True)  # "1st Year", "2nd Year", etc.
     batch_year = Column(String, nullable=False, index=True)  # "2024", "2025", etc.
     branch_id = Column(Integer, ForeignKey("branches.id"), nullable=True)  # Department/Branch
+    batch = Column(String, nullable=True)  # Sub-batch: "A1", "A2", etc. NULL = unassigned
     image_path = Column(String, nullable=False)
+    face_embedding = Column(Text, nullable=True)  # JSON-serialized ArcFace 512-dim embedding
     push_token = Column(String, nullable=True)  # Expo Push Token
     access_token = Column(String, unique=True, nullable=True)  # Session token
     registration_date = Column(DateTime, default=datetime.utcnow)
@@ -80,6 +82,7 @@ class Teacher(Base):
     study_materials = relationship("StudyMaterial", back_populates="teacher", cascade="all, delete-orphan")
     faculty_ratings = relationship("FacultyRating", back_populates="teacher", cascade="all, delete-orphan")
     processed_leaves = relationship("LeaveApplication", back_populates="batch_admin", cascade="all, delete-orphan")
+    batch_admin_assignments = relationship("BatchAdminAssignment", back_populates="teacher", cascade="all, delete-orphan")
 
 
 class Section(Base):
@@ -161,10 +164,11 @@ class Class(Base):
     date = Column(String, nullable=False, index=True)
     study_year = Column(String, nullable=True)
     section = Column(String, nullable=True)
+    batch = Column(String, nullable=True)  # Sub-batch: NULL = all students, "A1"/"A2" = specific batch
     teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     
-    __table_args__ = (UniqueConstraint('period', 'date', 'section', 'study_year', name='_period_date_section_year_uc'),)
+    __table_args__ = (UniqueConstraint('period', 'date', 'section', 'study_year', 'batch', name='_period_date_section_year_batch_uc'),)
     
     # Relationships
     subject = relationship("Subject", back_populates="classes")
@@ -255,6 +259,7 @@ class CollegeSettings(Base):
     timetable_published = Column(Boolean, default=False)  # Only show to students/teachers when True
     timetable_version = Column(Integer, default=0)  # Incremented on every timetable change for auto-refresh
     batches = Column(String, default='["A1", "A2", "B1", "B2"]')  # JSON string of batch names
+    attendance_reset_date = Column(String, nullable=True)  # YYYY-MM-DD: attendance counts from this date onward (mid-term reset)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
@@ -395,6 +400,20 @@ class Notification(Base):
     
     # Relationships
     target_branch = relationship("Branch")
+    dismissals = relationship("DismissedNotification", cascade="all, delete-orphan", passive_deletes=True)
+
+
+class DismissedNotification(Base):
+    """Tracks which notifications a student/teacher has dismissed (per-user, not global)."""
+    __tablename__ = "dismissed_notifications"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=True)
+    teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=True)
+    notification_id = Column(Integer, ForeignKey("notifications.id", ondelete="CASCADE"), nullable=False)
+    dismissed_at = Column(DateTime, default=datetime.utcnow)
+    
+    __table_args__ = (UniqueConstraint('student_id', 'notification_id', name='_student_notification_dismiss_uc'),)
 
 
 class AssignmentSubmission(Base):
@@ -414,3 +433,24 @@ class AssignmentSubmission(Base):
     assignment = relationship("Assignment")
     student = relationship("Student", back_populates="assignment_submissions")
 
+
+
+class BatchAdminAssignment(Base):
+    """Many-to-many: links a teacher to a batch (branch + year + section) as a batch admin.
+    Allows multiple batch admins per section."""
+    __tablename__ = "batch_admin_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=False)
+    branch_id = Column(Integer, ForeignKey("branches.id"), nullable=False)
+    study_year = Column(String, nullable=False)
+    section = Column(String, nullable=False)
+    assigned_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint(
+        'teacher_id', 'branch_id', 'study_year', 'section',
+        name='_batch_admin_assignment_uc'
+    ),)
+
+    teacher = relationship("Teacher", back_populates="batch_admin_assignments")
+    branch = relationship("Branch")

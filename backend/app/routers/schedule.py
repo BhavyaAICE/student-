@@ -194,7 +194,8 @@ async def get_all_students(
             "roll_number": s.roll_number,
             "college_id": s.college_id,
             "study_year": yr,
-            "section": sec
+            "section": sec,
+            "batch": s.batch
         }
         
         by_study_year[yr]["sections"][sec].append(student_data)
@@ -390,19 +391,27 @@ async def get_subjects(
     
     subjects = query.all()
     
+    # Build response with teacher assignments
+    subjects_list = []
+    for s in subjects:
+        # Get assigned teachers for this subject
+        assigned_teachers = db.query(Teacher).join(
+            SubjectTeacher, Teacher.id == SubjectTeacher.teacher_id
+        ).filter(SubjectTeacher.subject_id == s.id).all()
+        
+        subjects_list.append({
+            "id": s.id,
+            "name": s.name,
+            "code": s.code,
+            "study_year": s.study_year,
+            "section": s.section,
+            "branch_id": s.branch_id,
+            "teachers": [{"id": t.id, "name": t.name} for t in assigned_teachers]
+        })
+    
     return {
         "status": "success",
-        "subjects": [
-            {
-                "id": s.id,
-                "name": s.name,
-                "code": s.code,
-                "study_year": s.study_year,
-                "section": s.section,
-                "branch_id": s.branch_id
-            }
-            for s in subjects
-        ]
+        "subjects": subjects_list
     }
 
 
